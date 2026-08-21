@@ -56,8 +56,9 @@ Source: "..\..\..\CommonDistFiles\proj\*"; DestDir: "{app}\proj"; Flags: recurse
 
 Source: "VC_redist.x86.exe"; DestDir: "{app}"; Flags: dontcopy
 Source: "..\..\temp\OpenCL\sdk\bin\x86\OpenCL.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\temp\wxWidgets\lib\vc_dll\wxmsw314u_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\temp\wxWidgets\lib\vc_dll\wxmsw314u_gl_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+; wxWidgets is built non-monolithic (MONOLITHIC=0) so CMake's FindwxWidgets can
+; resolve per-component libs; package every split DLL from the build dir.
+Source: "..\..\temp\wxWidgets\lib\vc_dll\*.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
 Source: "..\..\libraries\bin\expat.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
 Source: "..\..\libraries\bin\freexl.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
 Source: "..\..\libraries\bin\gdal302.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
