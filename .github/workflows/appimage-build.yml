@@ -64,7 +64,7 @@ jobs:
           sudo apt-get install -y ca-certificates libgnutls30
           echo '-k' > ~/.curlrc
           sudo apt-get install -y cmake ninja-build build-essential
-          sudo apt-get install -y libwxgtk3.2-dev
+          sudo apt-get install -y libwxgtk3.0-gtk3-dev libwxgtk-webview3.0-gtk3-dev
           sudo apt-get install -y libgdal-dev
           sudo apt-get install -y libboost-all-dev
           sudo apt-get install -y libeigen3-dev
