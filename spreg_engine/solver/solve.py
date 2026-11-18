@@ -422,6 +422,23 @@ def run_job(jobdir: str, log: Log) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     except ValueError as exc:
         raise ProtocolError(str(exc))
 
+    # slx_vars arrives as text from the dialog: "none", or the names of the
+    # covariates to lag.  spreg wants one boolean per covariate column.
+    slx_vars = kwargs.get("slx_vars")
+    if isinstance(slx_vars, str):
+        chosen = [name.strip() for name in slx_vars.split(",") if name.strip()]
+        if len(chosen) == 1 and chosen[0].lower() == "none":
+            # no lagged covariate: leave SLX out rather than handing spreg an
+            # empty block
+            kwargs.pop("slx_vars", None)
+            kwargs.pop("slx_lags", None)
+        elif not (len(chosen) == 1 and chosen[0].lower() == "all"):
+            unknown = [name for name in chosen if name not in data["x_names"]]
+            if unknown:
+                raise ProtocolError("slx_vars names variable(s) that are not "
+                                    "covariates: %s" % ", ".join(unknown))
+            kwargs["slx_vars"] = [name in chosen for name in data["x_names"]]
+
     # Two options only mean something inside another block of tests.  spreg
     # silently computes neither in that case, so say so rather than return a
     # report that looks as if the test had been run.
@@ -448,7 +465,6 @@ def run_job(jobdir: str, log: Log) -> Tuple[Dict[str, Any], Dict[str, Any]]:
             "model %s needs a spatial weights matrix for the spatial dependence "
             "tests, Moran's I or SLX terms; send weights in the job, or turn "
             "those options off" % entry["id"])
-
     if entry["style"] in ("regimes", "endog_regimes_a", "endog_regimes_b"):
         # the solver owns the constant for regimes models
         kwargs["constant_regi"] = kwargs.get("constant_regi", "many") if data["constant"] else False
