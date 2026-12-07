@@ -30,13 +30,16 @@ Name: "portuguese"; MessagesFile: "compiler:Languages\Portuguese.isl"
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 
 [dirs]
-Name: "{app}";  Permissions: everyone-full; Check: InitializeSetup
-Name: "{app}\basemap_cache";  Permissions: everyone-full
-Name: "{app}\lang";  Permissions: everyone-full
-Name: "{app}\proj";  Permissions: everyone-full
+; Keep the ACL the application folder inherits from Program Files. Granting
+; Everyone write access here would let any local account replace GeoDa.exe,
+; the uninstaller, or one of the DLLs GeoDa loads. User state is written to
+; %APPDATA%\GeoDa on Windows, so this folder only needs read access.
+Name: "{app}\basemap_cache"
+Name: "{app}\lang"
+Name: "{app}\proj"
 
 [Files]
-Source: "..\..\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"
+Source: "..\..\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"; Flags: ignoreversion
 Source: "..\..\..\CommonDistFiles\GeoDa.ico"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\copyright.txt"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\GPLv3.txt"; DestDir: "{app}"
@@ -47,33 +50,33 @@ Source: "..\..\..\CommonDistFiles\web_plugins\*"; DestDir: "{app}\web_plugins"; 
 Source: "..\..\..\CommonDistFiles\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
 
 
-Source: "VC_redist.x86.exe"; DestDir: "{app}"
-Source: "..\..\temp\OpenCL\sdk\bin\x86\OpenCL.dll"; DestDir: "{app}"
-Source: "..\..\temp\wxWidgets\lib\vc_dll\wxmsw314u_vc_custom.dll"; DestDir: "{app}"
-Source: "..\..\temp\wxWidgets\lib\vc_dll\wxmsw314u_gl_vc_custom.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\expat.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\freexl.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\gdal302.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\geos.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\geos_c.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\iconv.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libcrypto-1_1.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libcurl.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libmysql.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libpq.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libssl-1_1.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libxml2.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\openjp2.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\proj.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\proj_6_1.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\spatialite.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\sqlite3.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\xerces-c_3_2.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\zlib1.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\gdal\plugins\ogr_OCI.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_PG.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_MSSQLSpatial.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\gdal\plugins-external\ogr_FileGDB.dll"; DestDir: "{app}"
+Source: "VC_redist.x86.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\temp\OpenCL\sdk\bin\x86\OpenCL.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\temp\wxWidgets\lib\vc_dll\wxmsw314u_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\temp\wxWidgets\lib\vc_dll\wxmsw314u_gl_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\expat.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\freexl.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\gdal302.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\geos.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\geos_c.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\iconv.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\libcrypto-1_1.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\libcurl.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\libmysql.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\libpq.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\libssl-1_1.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\libxml2.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\openjp2.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\proj.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\proj_6_1.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\spatialite.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\sqlite3.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\xerces-c_3_2.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\zlib1.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\gdal\plugins\ogr_OCI.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_PG.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_MSSQLSpatial.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\libraries\bin\gdal\plugins-external\ogr_FileGDB.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\..\Algorithms\lisa_kernel.cl"; DestDir: "{app}"
 Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{app}\lang"; Flags: recursesubdirs
 ; Add lang data back to {app} so they can be copied to other new windows users
@@ -156,6 +159,148 @@ begin
             RegValueExists(HKEY_LOCAL_MACHINE,'Software\Microsoft\Windows\CurrentVersion\Uninstall\GeoDa_is2', 'UninstallString') or
             RegValueExists(HKEY_CURRENT_USER,'Software\Microsoft\Windows\CurrentVersion\Uninstall\GeoDa_is1', 'UninstallString') or
             RegValueExists(HKEY_CURRENT_USER,'Software\Microsoft\Windows\CurrentVersion\Uninstall\GeoDa_is2', 'UninstallString');
+end;
+
+// Returns the uninstaller path registered by the previous version, if any.
+function GetExistingUninstaller: String;
+var
+  S: String;
+begin
+  S := GetUninstallString();
+  if S = '' then
+    S := GetUninstallString2();
+  Result := RemoveQuotes(S);
+end;
+
+// Returns the directory of the previous installation, taken from the
+// uninstaller registered by it.
+function GetExistingInstallDir: String;
+var
+  S: String;
+begin
+  Result := '';
+  S := GetExistingUninstaller;
+  if S <> '' then
+  begin
+    // ExtractFilePath keeps a trailing backslash; drop it, but keep a drive
+    // root such as C:\ intact.
+    Result := ExtractFilePath(S);
+    if (Length(Result) > 3) and (Copy(Result, Length(Result), 1) = '\') then
+      Result := Copy(Result, 1, Length(Result) - 1);
+  end;
+end;
+
+// Decides whether the previous version's uninstaller may be executed with this
+// installer's elevated privileges. It must be an Inno Setup uninstaller
+// (unins*.exe), it must exist, and neither it nor its folder may grant write
+// access to anything except SYSTEM, Administrators, TrustedInstaller or
+// CREATOR OWNER. Returns True when the check completed, storing the answer in
+// Trusted. A False return means the check is inconclusive; callers must fail
+// safe.
+function UninstallerIsTrusted(ExePath: String; var Trusted: Boolean): Boolean;
+var
+  ScriptFile, Script, Params, Name: String;
+  ResultCode: Integer;
+begin
+  Result := False;
+  Trusted := False;
+  if ExePath = '' then
+    Exit;
+  Name := ExtractFileName(ExePath);
+  if (CompareText(Copy(Name, 1, 5), 'unins') <> 0) or
+     (CompareText(ExtractFileExt(Name), '.exe') <> 0) then
+  begin
+    Log('The registered uninstaller is not an Inno Setup uninstaller: ' + ExePath);
+    Exit;
+  end;
+  if not FileExists(ExePath) then
+  begin
+    Log('The registered uninstaller does not exist: ' + ExePath);
+    Exit;
+  end;
+  ScriptFile := ExpandConstant('{tmp}\geoda-acl-check.ps1');
+  Script :=
+    'param([string]$Path)' + #13#10 +
+    '$ErrorActionPreference = ''Stop''' + #13#10 +
+    '$Trusted = @(''S-1-5-18'', ''S-1-5-32-544'', ''S-1-3-0'', ''S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'')' + #13#10 +
+    '$Targets = @()' + #13#10 +
+    'if (Test-Path -LiteralPath $Path) { $Targets += $Path }' + #13#10 +
+    '$Parent = Split-Path -LiteralPath $Path -Parent' + #13#10 +
+    'if (($Parent -ne $null) -and ($Parent -ne '''') -and (Test-Path -LiteralPath $Parent)) { $Targets += $Parent }' + #13#10 +
+    'if ($Targets.Count -eq 0) { exit 1 }' + #13#10 +
+    '$Bad = 0' + #13#10 +
+    'foreach ($Target in $Targets) {' + #13#10 +
+    '    $Acl = Get-Acl -LiteralPath $Target' + #13#10 +
+    '    if ($null -eq $Acl) { exit 1 }' + #13#10 +
+    '    foreach ($Ace in $Acl.Access) {' + #13#10 +
+    '        $Sid = $null' + #13#10 +
+    '        try { $Sid = $Ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
+    '        if (($Ace.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) -and' + #13#10 +
+    '            (($Ace.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Write) -ne 0) -and' + #13#10 +
+    '            ($Trusted -notcontains $Sid)) { $Bad++ }' + #13#10 +
+    '    }' + #13#10 +
+    '}' + #13#10 +
+    'if ($Bad -gt 0) { exit 10 }' + #13#10 +
+    'exit 0';
+  if not SaveStringToFile(ScriptFile, Script, False) then
+  begin
+    Log('Could not write the ACL check script; assuming the existing installation is not trustworthy.');
+    Exit;
+  end;
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" "' + ExePath + '"';
+  if Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
+          Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    if ResultCode = 0 then
+    begin
+      Result := True;
+      Trusted := True;
+    end
+    else if ResultCode = 10 then
+    begin
+      Result := True;
+      Trusted := False;
+    end
+    else
+      Log('ACL check on ' + ExePath + ' returned exit code ' + IntToStr(ResultCode) + '; assuming the installation is not trustworthy.');
+  end
+  else
+    Log('Could not run PowerShell to check the ACL of ' + ExePath + '; assuming the installation is not trustworthy.');
+  DeleteFile(ScriptFile);
+end;
+
+// Removes any Everyone grant (the legacy "Permissions: everyone-full" ACE)
+// from Dir. Windows propagates the removal to inherited children.
+procedure RemoveEveryoneAce(Dir: String);
+var
+  ResultCode: Integer;
+begin
+  if (Dir = '') or (not DirExists(Dir)) then
+    Exit;
+  if Exec(ExpandConstant('{sysnative}\icacls.exe'),
+          '"' + Dir + '" /remove:g *S-1-1-0 /C /Q',
+          '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Log('Removed legacy Everyone permissions from ' + Dir + ' (icacls exit code ' + IntToStr(ResultCode) + ')')
+  else
+    Log('Could not run icacls on ' + Dir);
+end;
+
+// Repairs the folders that installers up to 1.22.1 granted Everyone full
+// control on.
+procedure RepairLegacyAcls(Dir: String);
+begin
+  RemoveEveryoneAce(Dir);
+  RemoveEveryoneAce(Dir + '\basemap_cache');
+  RemoveEveryoneAce(Dir + '\lang');
+  RemoveEveryoneAce(Dir + '\proj');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  // {app} is only final once the wizard is done; repair it here as well, in
+  // case the user selected a folder other than the default one.
+  RepairLegacyAcls(ExpandConstant('{app}'));
 end;
 
 function GetUninstallParameters: string;
@@ -253,14 +398,45 @@ function InitializeSetup: Boolean;
 var
   V: Integer;
   UninstallAttempted: Boolean;
+  OldDir: String;
+  ExePath: String;
+  Trusted, CheckOk: Boolean;
 begin
   Result := True; // in case when no previous version is found
   UninstallAttempted := False;
-  
+  OldDir := '';
+  ExePath := '';
+  CheckOk := False;
+  Trusted := False;
+
   if IsGeoDaInstalled then
   begin
+    // Check the existing uninstaller before repairing the folder: one that a
+    // standard user could have replaced must not be run, even after its ACL
+    // has been fixed.
+    OldDir := GetExistingInstallDir;
+    ExePath := GetExistingUninstaller;
+    CheckOk := UninstallerIsTrusted(ExePath, Trusted);
+
+    // Installers up to 1.22.1 granted Everyone full control on the
+    // application folder. Nothing is written there at runtime on Windows
+    // (user state lives in %APPDATA%\GeoDa), so the grant is not needed.
+    RepairLegacyAcls(OldDir);
+    if CompareText(OldDir, ExpandConstant('{app}')) <> 0 then
+      RepairLegacyAcls(ExpandConstant('{app}'));
+
+    if (not CheckOk) or (not Trusted) then
+    begin
+      // The old uninstaller cannot be trusted, so do not execute it with
+      // this installer's privileges; install over the existing version.
+      Log('The existing GeoDa uninstaller at ' + ExePath +
+          ' could not be verified as trustworthy; ' +
+          'skipping the automatic uninstall and installing over it.');
+      if not WizardSilent() then
+        MsgBox('For security, GeoDa will repair legacy folder permissions and install over the existing version instead of running the old uninstaller.', mbInformation, MB_OK);
+    end
     // Check if installer is running in silent mode
-    if WizardSilent() then
+    else if WizardSilent() then
     begin
       // In silent mode, automatically uninstall existing version
       UninstallAttempted := True;
@@ -310,7 +486,9 @@ begin
       else
         Result := False; //when older version present and user chose not to uninstall
     end;
-  end;
+  end
+  else
+    RepairLegacyAcls(ExpandConstant('{app}'));
 end;
 
 var
