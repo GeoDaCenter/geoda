@@ -742,7 +742,10 @@ def cmd_selftest() -> int:
         indptr = np.zeros(n + 1, dtype=np.int64)
         np.add.at(indptr, rows_idx + 1, 1)
         indptr = np.cumsum(indptr)
-        regime = np.array([int(c >= cols // 2) for c in range(n)])
+        # Split the grid down the middle by column, so both regimes get 30
+        # observations.  A regime with fewer observations than the White
+        # test's auxiliary design has columns would make that design singular.
+        regime = np.array([int((i % cols) >= cols // 2) for i in range(n)])
 
         # An endogenous regressor and its instrument, for the TSLS HAC cases.
         z_iv = rng.normal(size=(n, 1))
