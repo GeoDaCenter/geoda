@@ -262,14 +262,20 @@ begin
     'if (Test-Path -LiteralPath $Path) { $Targets += $Path; $Contents[$Path] = $true }' + #13#10 +
     'if ($CheckParent -eq ''1'') {' + #13#10 +
     '    $Parent = [System.IO.Path]::GetDirectoryName($Path)' + #13#10 +
-    '    if (($Parent -ne $null) -and ($Parent -ne '''') -and (Test-Path -LiteralPath $Parent)) { $Targets += $Parent; $Contents[$Parent] = $true }' + #13#10 +
-    '    if (($Parent -ne $null) -and ($Parent -ne '''')) {' + #13#10 +
-    '        $Cur = [System.IO.Path]::GetDirectoryName($Parent)' + #13#10 +
-    '        while (($Cur -ne $null) -and ($Cur -ne '''') -and (Test-Path -LiteralPath $Cur)) {' + #13#10 +
+    '    $Found = $false' + #13#10 +
+    '    if (($Parent -ne $null) -and ($Parent -ne '''') -and (Test-Path -LiteralPath $Parent)) {' + #13#10 +
+    '        $Targets += $Parent' + #13#10 +
+    '        $Contents[$Parent] = $true' + #13#10 +
+    '        $Found = $true' + #13#10 +
+    '    }' + #13#10 +
+    '    $Cur = $Parent' + #13#10 +
+    '    while (($Cur -ne $null) -and ($Cur -ne '''')) {' + #13#10 +
+    '        $Next = [System.IO.Path]::GetDirectoryName($Cur)' + #13#10 +
+    '        if (($Next -eq $null) -or ($Next -eq $Cur)) { break }' + #13#10 +
+    '        $Cur = $Next' + #13#10 +
+    '        if (Test-Path -LiteralPath $Cur) {' + #13#10 +
     '            $Targets += $Cur' + #13#10 +
-    '            $Next = [System.IO.Path]::GetDirectoryName($Cur)' + #13#10 +
-    '            if (($Next -eq $null) -or ($Next -eq $Cur)) { break }' + #13#10 +
-    '            $Cur = $Next' + #13#10 +
+    '            if (-not $Found) { $Contents[$Cur] = $true; $Found = $true }' + #13#10 +
     '        }' + #13#10 +
     '    }' + #13#10 +
     '}' + #13#10 +
@@ -429,8 +435,9 @@ begin
   end;
   if not DirExists(Dir) then
   begin
-    // A new destination: its ancestors, which it will inherit from, are safe.
-    Result := True;
+    // A new destination: reject it when the nearest existing ancestor's
+    // inheritable permissions are unsafe.
+    Result := not Unsafe;
     Exit;
   end;
   if not Unsafe then
@@ -457,7 +464,98 @@ end;
 // Repairs every location the legacy installer could have granted rights on,
 // independently, without recursing through the tree. Fails closed if any of
 // them still has unsafe permissions or ownership.
+// Walks the tree without following reparse points and checks every directory
+// (for modification rights) and every shipped code file. Returns True when the
+// check completed, storing in Unsafe and Reparse whether the tree contains
+// something that must not survive an elevated install.
+function ValidateTree(Dir: String; var Unsafe, Reparse: Boolean): Boolean;
+var
+  ScriptFile, Script, Params: String;
+  ResultCode: Integer;
+begin
+  Result := False;
+  Unsafe := True;
+  Reparse := True;
+  if (Dir = '') or (not DirExists(Dir)) then
+    Exit;
+  ScriptFile := ExpandConstant('{tmp}\geoda-tree-check.ps1');
+  Script :=
+    'param([string]$Path)' + #13#10 +
+    '$ErrorActionPreference = ''Stop''' + #13#10 +
+    '$Trusted = @(''S-1-5-18'', ''S-1-5-32-544'', ''S-1-3-0'', ''S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'')' + #13#10 +
+    '$Unsafe = [int][System.Security.AccessControl.FileSystemRights]::Write -bor [int][System.Security.AccessControl.FileSystemRights]::Delete -bor [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership' + #13#10 +
+    '$CodeExt = @(''.exe'', ''.dll'', ''.py'', ''.js'', ''.mjs'', ''.json'', ''.cl'', ''.bat'', ''.cmd'', ''.ps1'', ''.msi'', ''.vbs'', ''.wsf'', ''.hta'', ''.html'', ''.htm'', ''.svg'', ''.wasm'')' + #13#10 +
+    '$Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value' + #13#10 +
+    '$Bad = 0' + #13#10 +
+    '$Stack = New-Object System.Collections.Stack' + #13#10 +
+    '$Stack.Push($Path)' + #13#10 +
+    'while ($Stack.Count -gt 0) {' + #13#10 +
+    '    $Entry = $Stack.Pop()' + #13#10 +
+    '    $Leaf = [System.IO.Path]::GetFileName($Entry)' + #13#10 +
+    '    if (([System.IO.Path]::GetDirectoryName($Entry) -eq $Path) -and ($Leaf -match ''^unins[0-9]+\.(exe|dat|msg)$'')) { continue }' + #13#10 +
+    '    $Item = Get-Item -LiteralPath $Entry -Force' + #13#10 +
+    '    if ($null -eq $Item) { exit 1 }' + #13#10 +
+    '    if ((([int]$Item.Attributes) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { exit 11 }' + #13#10 +
+    '    $IsDir = ((([int]$Item.Attributes) -band [int][System.IO.FileAttributes]::Directory) -ne 0)' + #13#10 +
+    '    if (-not $IsDir) {' + #13#10 +
+    '        if ($CodeExt -notcontains ([System.IO.Path]::GetExtension($Entry).ToLowerInvariant())) { continue }' + #13#10 +
+    '    }' + #13#10 +
+    '    $Acl = Get-Acl -LiteralPath $Entry' + #13#10 +
+    '    if ($null -eq $Acl) { exit 1 }' + #13#10 +
+    '    $Owner = $null' + #13#10 +
+    '    try { $Owner = $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
+    '    if (($Trusted -notcontains $Owner) -and ($Owner -ne $Me)) { $Bad++ }' + #13#10 +
+    '    foreach ($Ace in $Acl.Access) {' + #13#10 +
+    '        $Sid = $null' + #13#10 +
+    '        try { $Sid = $Ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
+    '        if (($Ace.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) -and' + #13#10 +
+    '            ((([int]($Ace.FileSystemRights)) -band $Unsafe) -ne 0) -and' + #13#10 +
+    '            ($Trusted -notcontains $Sid) -and ($Sid -ne $Me)) { $Bad++ }' + #13#10 +
+    '    }' + #13#10 +
+    '    if ($IsDir) {' + #13#10 +
+    '        foreach ($Child in [System.IO.Directory]::GetFileSystemEntries($Entry)) { $Stack.Push($Child) }' + #13#10 +
+    '    }' + #13#10 +
+    '}' + #13#10 +
+    'if ($Bad -gt 0) { exit 10 }' + #13#10 +
+    'exit 0';
+  if not SaveStringToFile(ScriptFile, Script, False) then
+  begin
+    Log('Could not write the tree check script; assuming the tree is not trustworthy.');
+    Exit;
+  end;
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" "' + Dir + '"';
+  if Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
+          Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    if ResultCode = 0 then
+    begin
+      Result := True;
+      Unsafe := False;
+      Reparse := False;
+    end
+    else if ResultCode = 10 then
+    begin
+      Result := True;
+      Unsafe := True;
+      Reparse := False;
+    end
+    else if ResultCode = 11 then
+    begin
+      Result := True;
+      Unsafe := True;
+      Reparse := True;
+    end
+    else
+      Log('Tree check on ' + Dir + ' returned exit code ' + IntToStr(ResultCode) + '; assuming it is not trustworthy.');
+  end
+  else
+    Log('Could not run PowerShell to check the tree at ' + Dir + '; assuming it is not trustworthy.');
+  DeleteFile(ScriptFile);
+end;
+
 function RepairLegacyAcls(Dir: String): Boolean;
+var
+  Ok, Unsafe, Reparse: Boolean;
 begin
   Result := True;
   if Dir = '' then
@@ -502,7 +600,16 @@ begin
     Exit;
   end;
   if not RepairOneLocation(JoinDir(Dir, 'web_plugins')) then
+  begin
     Result := False;
+    Exit;
+  end;
+  // Fail closed if any other directory or shipped code file still has unsafe
+  // permissions, or if any entry in the tree is a reparse point.
+  Ok := ValidateTree(Dir, Unsafe, Reparse);
+  Result := Ok and (not Unsafe) and (not Reparse);
+  if not Result then
+    Log('The installation tree at ' + Dir + ' still has unsafe permissions or a reparse point.');
 end;
 
 // True when a shipped file has safe ownership and permissions. A missing file
@@ -561,6 +668,18 @@ begin
   DeleteFile(ExePath);
 end;
 
+// True when Dir, or the nearest existing ancestor of a new destination, and
+// every ancestor up to the drive root are safe for an elevated installation.
+function ValidateDestination(Dir: String): Boolean;
+var
+  Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
+begin
+  Ok := CheckAcl(Dir, True, Unsafe, Reparse, AncestorsUnsafe);
+  Result := Ok and (not Unsafe) and (not Reparse) and (not AncestorsUnsafe);
+  if not Result then
+    Log('The destination ' + Dir + ' or one of its ancestors is not safe for an elevated installation.');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Dir: String;
@@ -572,13 +691,11 @@ begin
     Exit;
   end;
   Dir := ExpandConstant('{app}');
-  if SkipOldUninstaller or
-     (CompareText(NormalizeDir(Dir), NormalizeDir(PreviousInstallDir)) <> 0) then
-    if not RepairLegacyAcls(Dir) then
-    begin
-      Result := 'GeoDa could not repair the permissions of the installation folder. Choose a different folder, or repair its ownership and remove any Everyone full-control entry, then run Setup again.';
-      Exit;
-    end;
+  if not ValidateDestination(Dir) then
+  begin
+    Result := 'GeoDa cannot install into this folder because it, or one of its parent folders, can be modified by other users. Choose a different folder, then run Setup again.';
+    Exit;
+  end;
   // Delete the old uninstaller only after every permission check has passed.
   if SkipOldUninstaller then
     DeleteOldUninstallerFiles;
