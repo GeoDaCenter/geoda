@@ -208,7 +208,7 @@ end;
 // CheckParent is True) is a reparse point. For the path and its immediate
 // parent all modification rights are checked; higher ancestors are checked for
 // the rights needed to replace a child.
-function CheckAcl(Path: String; CheckParent: Boolean; var Unsafe, Reparse: Boolean): Boolean;
+function CheckAcl(Path: String; CheckParent: Boolean; var Unsafe, Reparse, AncestorsUnsafe: Boolean): Boolean;
 var
   ScriptFile, Script, Params, ParentFlag: String;
   ResultCode: Integer;
@@ -216,7 +216,10 @@ begin
   Result := False;
   Unsafe := True;
   Reparse := True;
-  if (Path = '') or ((not FileExists(Path)) and (not DirExists(Path))) then
+  AncestorsUnsafe := True;
+  if Path = '' then
+    Exit;
+  if (not CheckParent) and (not FileExists(Path)) and (not DirExists(Path)) then
     Exit;
   ScriptFile := ExpandConstant('{tmp}\geoda-acl-check.ps1');
   Script :=
@@ -224,7 +227,7 @@ begin
     '$ErrorActionPreference = ''Stop''' + #13#10 +
     '$Trusted = @(''S-1-5-18'', ''S-1-5-32-544'', ''S-1-3-0'', ''S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'')' + #13#10 +
     '$UnsafeContents = [int][System.Security.AccessControl.FileSystemRights]::Write -bor [int][System.Security.AccessControl.FileSystemRights]::Delete -bor [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership' + #13#10 +
-    '$UnsafeReplace = [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership' + #13#10 +
+    '$UnsafeReplace = [int][System.Security.AccessControl.FileSystemRights]::Delete -bor [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership' + #13#10 +
     '$Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value' + #13#10 +
     '$Targets = @()' + #13#10 +
     '$Contents = @{}' + #13#10 +
@@ -243,26 +246,34 @@ begin
     '    }' + #13#10 +
     '}' + #13#10 +
     'if ($Targets.Count -eq 0) { exit 1 }' + #13#10 +
-    '$Bad = 0' + #13#10 +
+    '$BadPrimary = 0' + #13#10 +
+    '$BadAncestor = 0' + #13#10 +
     'foreach ($Target in $Targets) {' + #13#10 +
     '    $Item = Get-Item -LiteralPath $Target -Force' + #13#10 +
     '    if ($null -eq $Item) { exit 1 }' + #13#10 +
     '    if ((([int]$Item.Attributes) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { exit 11 }' + #13#10 +
     '    $Acl = Get-Acl -LiteralPath $Target' + #13#10 +
     '    if ($null -eq $Acl) { exit 1 }' + #13#10 +
+    '    $Higher = -not $Contents.ContainsKey($Target)' + #13#10 +
+    '    if ($Higher) { $Mask = $UnsafeReplace } else { $Mask = $UnsafeContents }' + #13#10 +
     '    $Owner = $null' + #13#10 +
     '    try { $Owner = $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
-    '    if (($Trusted -notcontains $Owner) -and ($Owner -ne $Me)) { $Bad++ }' + #13#10 +
-    '    if ($Contents.ContainsKey($Target)) { $Mask = $UnsafeContents } else { $Mask = $UnsafeReplace }' + #13#10 +
+    '    if (($Trusted -notcontains $Owner) -and ($Owner -ne $Me)) {' + #13#10 +
+    '        if ($Higher) { $BadAncestor++ } else { $BadPrimary++ }' + #13#10 +
+    '    }' + #13#10 +
     '    foreach ($Ace in $Acl.Access) {' + #13#10 +
+    '        if ($Higher -and ((([int]$Ace.PropagationFlags) -band [int][System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0)) { continue }' + #13#10 +
     '        $Sid = $null' + #13#10 +
     '        try { $Sid = $Ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
     '        if (($Ace.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) -and' + #13#10 +
     '            ((([int]($Ace.FileSystemRights)) -band $Mask) -ne 0) -and' + #13#10 +
-    '            ($Trusted -notcontains $Sid) -and ($Sid -ne $Me)) { $Bad++ }' + #13#10 +
+    '            ($Trusted -notcontains $Sid) -and ($Sid -ne $Me)) {' + #13#10 +
+    '            if ($Higher) { $BadAncestor++ } else { $BadPrimary++ }' + #13#10 +
+    '        }' + #13#10 +
     '    }' + #13#10 +
     '}' + #13#10 +
-    'if ($Bad -gt 0) { exit 10 }' + #13#10 +
+    'if ($BadAncestor -gt 0) { exit 12 }' + #13#10 +
+    'if ($BadPrimary -gt 0) { exit 10 }' + #13#10 +
     'exit 0';
   if not SaveStringToFile(ScriptFile, Script, False) then
   begin
@@ -282,18 +293,28 @@ begin
       Result := True;
       Unsafe := False;
       Reparse := False;
+      AncestorsUnsafe := False;
     end
     else if ResultCode = 10 then
     begin
       Result := True;
       Unsafe := True;
       Reparse := False;
+      AncestorsUnsafe := False;
     end
     else if ResultCode = 11 then
     begin
       Result := True;
       Unsafe := True;
       Reparse := True;
+      AncestorsUnsafe := False;
+    end
+    else if ResultCode = 12 then
+    begin
+      Result := True;
+      Unsafe := False;
+      Reparse := False;
+      AncestorsUnsafe := True;
     end
     else
       Log('ACL check on ' + Path + ' returned exit code ' + IntToStr(ResultCode) + '; assuming it is not trustworthy.');
@@ -312,7 +333,7 @@ end;
 function UninstallerIsTrusted(ExePath: String; var Trusted: Boolean): Boolean;
 var
   Name: String;
-  Ok, Unsafe, Reparse: Boolean;
+  Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
 begin
   Result := False;
   Trusted := False;
@@ -330,11 +351,11 @@ begin
     Log('The registered uninstaller does not exist: ' + ExePath);
     Exit;
   end;
-  Ok := CheckAcl(ExePath, True, Unsafe, Reparse);
+  Ok := CheckAcl(ExePath, True, Unsafe, Reparse, AncestorsUnsafe);
   if Ok then
   begin
     Result := True;
-    Trusted := (not Unsafe) and (not Reparse);
+    Trusted := (not Unsafe) and (not Reparse) and (not AncestorsUnsafe);
   end;
 end;
 
@@ -364,19 +385,24 @@ end;
 // if the directory still fails the check afterwards.
 function RepairOneLocation(Dir: String): Boolean;
 var
-  Ok, Unsafe, Reparse: Boolean;
+  Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
   ResultCode: Integer;
 begin
   Result := False;
-  if (Dir = '') or (not DirExists(Dir)) then
+  if Dir = '' then
+    Exit;
+  // Check the ancestors before touching anything: a replaceable ancestor or a
+  // junction would let an attacker redirect the repair.
+  Ok := CheckAcl(Dir, True, Unsafe, Reparse, AncestorsUnsafe);
+  if (not Ok) or Reparse or AncestorsUnsafe then
   begin
-    Result := True;
+    Log('Refusing to repair ' + Dir + ' (an ancestor is replaceable, the ACL could not be checked, or the path is a reparse point).');
     Exit;
   end;
-  Ok := CheckAcl(Dir, False, Unsafe, Reparse);
-  if (not Ok) or Reparse then
+  if not DirExists(Dir) then
   begin
-    Log('Refusing to repair ' + Dir + ' (the ACL could not be checked or it is a reparse point).');
+    // A new destination: its ancestors, which it will inherit from, are safe.
+    Result := True;
     Exit;
   end;
   if not Unsafe then
@@ -394,8 +420,8 @@ begin
     Log('Could not restore trusted ownership on ' + Dir);
     Exit;
   end;
-  Ok := CheckAcl(Dir, False, Unsafe, Reparse);
-  Result := Ok and (not Unsafe) and (not Reparse);
+  Ok := CheckAcl(Dir, True, Unsafe, Reparse, AncestorsUnsafe);
+  Result := Ok and (not Unsafe) and (not Reparse) and (not AncestorsUnsafe);
   if not Result then
     Log('The permissions on ' + Dir + ' could not be repaired.');
 end;
@@ -408,13 +434,15 @@ begin
   Result := True;
   if Dir = '' then
     Exit;
-  if not DirExists(Dir) then
-    Exit;
+  // RepairOneLocation also validates the ancestor chain, or the nearest
+  // existing ancestor when the destination does not exist yet.
   if not RepairOneLocation(Dir) then
   begin
     Result := False;
     Exit;
   end;
+  if not DirExists(Dir) then
+    Exit;
   if not RepairOneLocation(JoinDir(Dir, 'basemap_cache')) then
   begin
     Result := False;
@@ -453,13 +481,13 @@ end;
 // is not a problem here (it is simply not installed).
 function FileIsTrusted(Path: String): Boolean;
 var
-  Ok, Unsafe, Reparse: Boolean;
+  Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
 begin
   Result := True;
   if not FileExists(Path) then
     Exit;
-  Ok := CheckAcl(Path, False, Unsafe, Reparse);
-  Result := Ok and (not Unsafe) and (not Reparse);
+  Ok := CheckAcl(Path, False, Unsafe, Reparse, AncestorsUnsafe);
+  Result := Ok and (not Unsafe) and (not Reparse) and (not AncestorsUnsafe);
 end;
 
 // Returns the previous version's uninstaller path only when it comes from the
