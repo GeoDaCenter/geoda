@@ -52,7 +52,7 @@ Name: "{app}\lang"
 Name: "{app}\proj"
 
 [Files]
-Source: "..\..\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"; Check: IsX64; Flags: ignoreversion
+Source: "..\..\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"; Check: IsX64; Flags: ignoreversion overwritereadonly
 Source: "..\..\..\CommonDistFiles\GeoDa.ico"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\copyright.txt"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\GPLv3.txt"; DestDir: "{app}"
@@ -62,33 +62,33 @@ Source: "..\..\..\CommonDistFiles\geoda_prefs.json"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\web_plugins\*"; DestDir: "{app}\web_plugins"; Flags: recursesubdirs
 Source: "..\..\..\CommonDistFiles\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
 
-Source: "VC_redist.x64.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\temp\OpenCL\sdk\bin\x64\OpenCL.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\temp\wxWidgets\lib\vc_x64_dll\wxmsw314u_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\temp\wxWidgets\lib\vc_x64_dll\wxmsw314u_gl_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\expat.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\freexl.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\gdal302.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\geos.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\geos_c.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\iconv.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\libcrypto-1_1-x64.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\libcurl.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\libmysql.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\libpq.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\libssl-1_1-x64.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\libxml2.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\openjp2.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\proj.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\proj_6_1.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\spatialite.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\sqlite3.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\xerces-c_3_2.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\zlib1.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\gdal\plugins\ogr_OCI.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_PG.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_MSSQLSpatial.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\libraries\bin\gdal\plugins-external\ogr_FileGDB.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "VC_redist.x64.exe"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\temp\OpenCL\sdk\bin\x64\OpenCL.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\temp\wxWidgets\lib\vc_x64_dll\wxmsw314u_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\temp\wxWidgets\lib\vc_x64_dll\wxmsw314u_gl_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\expat.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\freexl.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\gdal302.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\geos.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\geos_c.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\iconv.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\libcrypto-1_1-x64.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\libcurl.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\libmysql.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\libpq.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\libssl-1_1-x64.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\libxml2.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\openjp2.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\proj.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\proj_6_1.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\spatialite.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\sqlite3.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\xerces-c_3_2.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\zlib1.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\gdal\plugins\ogr_OCI.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_PG.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_MSSQLSpatial.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "..\..\libraries\bin\gdal\plugins-external\ogr_FileGDB.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
 Source: "..\..\..\..\Algorithms\lisa_kernel.cl"; DestDir: "{app}"
 Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{app}\lang"; Flags: recursesubdirs
 ; Add lang data back to {app} so they can be copied to other new windows users
@@ -133,9 +133,7 @@ Root: "HKLM"; Subkey: "SOFTWARE\Wow6432Node\Microsoft\Internet Explorer\MAIN\Fea
 [Code]
 var
   PreviousInstallDir: String;
-  PreviousUninstaller: String;
   SkipOldUninstaller: Boolean;
-  LegacyRepairFailed: Boolean;
 
 function IsX64: Boolean;
 begin
@@ -164,6 +162,19 @@ var
 begin
   Result := '';
   if RegQueryStringValue(HKLM,
+      'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + KeyName,
+      'UninstallString', S) then
+    Result := RemoveQuotes(S);
+end;
+
+// HKCU registrations are only used to find the previous folder for cleanup,
+// never to decide what may run elevated.
+function GetUserUninstallString(KeyName: String): String;
+var
+  S: String;
+begin
+  Result := '';
+  if RegQueryStringValue(HKCU,
       'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + KeyName,
       'UninstallString', S) then
     Result := RemoveQuotes(S);
@@ -202,15 +213,23 @@ begin
   end;
 end;
 
+// Returns the previous installation folder. HKLM is authoritative; an HKCU
+// entry is accepted only when it points at the standard Program Files folder,
+// because a standard user can forge the HKCU path.
 function GetExistingInstallDir: String;
 var
-  ExePath: String;
+  Candidate, DefaultDir: String;
 begin
-  ExePath := GetExistingUninstaller;
-  if ExePath <> '' then
-    Result := GetParentDir(ExePath)
-  else
-    Result := '';
+  Result := GetParentDir(GetExistingUninstaller);
+  if Result <> '' then
+    Exit;
+  Candidate := GetParentDir(GetUserUninstallString('GeoDa_is1'));
+  if Candidate = '' then
+    Candidate := GetParentDir(GetUserUninstallString('GeoDa_is2'));
+  DefaultDir := ExpandConstant('{pf}\GeoDa Software');
+  if (Candidate <> '') and
+     (CompareText(NormalizeDir(Candidate), NormalizeDir(DefaultDir)) = 0) then
+    Result := Candidate;
 end;
 
 // True when Dir is the folder recorded by a successful install of a fixed
@@ -230,12 +249,12 @@ begin
 end;
 
 // Runs the ACL/owner check for Path in PowerShell. Returns True when the check
-// completed, storing in Unsafe whether anything other than SYSTEM,
-// Administrators, TrustedInstaller, CREATOR OWNER or the current user may
-// modify the path, and in Reparse whether the path (or an ancestor, when
-// CheckParent is True) is a reparse point. For the path and its immediate
+// completed, storing in Unsafe whether the path itself may be modified, in
+// Reparse whether the path (or a parent, when CheckParent is True) is a
+// reparse point, and in AncestorsUnsafe whether a parent folder may be
+// modified or replaced by a non-administrator. For the path and its immediate
 // parent all modification rights are checked; higher ancestors are checked for
-// the rights needed to replace a child.
+// the rights needed to replace a child, ignoring inherit-only entries.
 function CheckAcl(Path: String; CheckParent: Boolean; var Unsafe, Reparse, AncestorsUnsafe: Boolean): Boolean;
 var
   ScriptFile, Script, Params, ParentFlag: String;
@@ -259,13 +278,14 @@ begin
     '$Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value' + #13#10 +
     '$Targets = @()' + #13#10 +
     '$Contents = @{}' + #13#10 +
+    '$Parents = @{}' + #13#10 +
     'if (Test-Path -LiteralPath $Path) { $Targets += $Path; $Contents[$Path] = $true }' + #13#10 +
     'if ($CheckParent -eq ''1'') {' + #13#10 +
     '    $Parent = [System.IO.Path]::GetDirectoryName($Path)' + #13#10 +
     '    $Found = $false' + #13#10 +
     '    if (($Parent -ne $null) -and ($Parent -ne '''') -and (Test-Path -LiteralPath $Parent)) {' + #13#10 +
     '        $Targets += $Parent' + #13#10 +
-    '        $Contents[$Parent] = $true' + #13#10 +
+    '        $Parents[$Parent] = $true' + #13#10 +
     '        $Found = $true' + #13#10 +
     '    }' + #13#10 +
     '    $Cur = $Parent' + #13#10 +
@@ -275,7 +295,7 @@ begin
     '        $Cur = $Next' + #13#10 +
     '        if (Test-Path -LiteralPath $Cur) {' + #13#10 +
     '            $Targets += $Cur' + #13#10 +
-    '            if (-not $Found) { $Contents[$Cur] = $true; $Found = $true }' + #13#10 +
+    '            if (-not $Found) { $Parents[$Cur] = $true; $Found = $true }' + #13#10 +
     '        }' + #13#10 +
     '    }' + #13#10 +
     '}' + #13#10 +
@@ -288,12 +308,13 @@ begin
     '    if ((([int]$Item.Attributes) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { exit 11 }' + #13#10 +
     '    $Acl = Get-Acl -LiteralPath $Target' + #13#10 +
     '    if ($null -eq $Acl) { exit 1 }' + #13#10 +
-    '    $Higher = -not $Contents.ContainsKey($Target)' + #13#10 +
+    '    $IsPrimary = $Contents.ContainsKey($Target)' + #13#10 +
+    '    $Higher = (-not $IsPrimary) -and (-not $Parents.ContainsKey($Target))' + #13#10 +
     '    if ($Higher) { $Mask = $UnsafeReplace } else { $Mask = $UnsafeContents }' + #13#10 +
     '    $Owner = $null' + #13#10 +
     '    try { $Owner = $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
     '    if (($Trusted -notcontains $Owner) -and ($Owner -ne $Me)) {' + #13#10 +
-    '        if ($Higher) { $BadAncestor++ } else { $BadPrimary++ }' + #13#10 +
+    '        if ($IsPrimary) { $BadPrimary++ } else { $BadAncestor++ }' + #13#10 +
     '    }' + #13#10 +
     '    foreach ($Ace in $Acl.Access) {' + #13#10 +
     '        if ($Higher -and ((([int]$Ace.PropagationFlags) -band [int][System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0)) { continue }' + #13#10 +
@@ -302,7 +323,7 @@ begin
     '        if (($Ace.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) -and' + #13#10 +
     '            ((([int]($Ace.FileSystemRights)) -band $Mask) -ne 0) -and' + #13#10 +
     '            ($Trusted -notcontains $Sid) -and ($Sid -ne $Me)) {' + #13#10 +
-    '            if ($Higher) { $BadAncestor++ } else { $BadPrimary++ }' + #13#10 +
+    '            if ($IsPrimary) { $BadPrimary++ } else { $BadAncestor++ }' + #13#10 +
     '        }' + #13#10 +
     '    }' + #13#10 +
     '}' + #13#10 +
@@ -360,14 +381,14 @@ end;
 
 // Decides whether the previous version's uninstaller may be executed with this
 // installer's elevated privileges. It must be an Inno Setup uninstaller
-// (unins*.exe), it must exist, and neither it, its folder, nor its ancestors
-// may be modifiable or replaceable by a non-administrator. Returns True when
-// the check completed, storing the answer in Trusted. A False return means the
-// check is inconclusive; callers must fail safe.
+// (unins*.exe) with its companion .dat log, and neither it, its log, its
+// folder, nor its ancestors may be modifiable or replaceable by a
+// non-administrator.
 function UninstallerIsTrusted(ExePath: String; var Trusted: Boolean): Boolean;
 var
-  Name: String;
+  Name, DataPath: String;
   Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
+  DataOk, DataUnsafe, DataReparse, DataAnc: Boolean;
 begin
   Result := False;
   Trusted := False;
@@ -385,89 +406,27 @@ begin
     Log('The registered uninstaller does not exist: ' + ExePath);
     Exit;
   end;
+  DataPath := ChangeFileExt(ExePath, '.dat');
+  if not FileExists(DataPath) then
+  begin
+    Log('The registered uninstaller log does not exist: ' + DataPath);
+    Exit;
+  end;
   Ok := CheckAcl(ExePath, True, Unsafe, Reparse, AncestorsUnsafe);
-  if Ok then
-  begin
-    Result := True;
-    Trusted := (not Unsafe) and (not Reparse) and (not AncestorsUnsafe);
-  end;
-end;
-
-// Removes any Everyone grant from Dir. Returns False only when icacls could
-// not be started; the caller verifies the result.
-function RemoveEveryoneAce(Dir: String): Boolean;
-var
-  ResultCode: Integer;
-begin
+  if not Ok then
+    Exit;
+  DataOk := CheckAcl(DataPath, False, DataUnsafe, DataReparse, DataAnc);
+  if not DataOk then
+    Exit;
   Result := True;
-  if (Dir = '') or (not DirExists(Dir)) then
-    Exit;
-  if Exec(ExpandConstant('{sysnative}\icacls.exe'),
-          '"' + Dir + '" /remove:g *S-1-1-0 /C /Q',
-          '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    Log('Removed legacy Everyone permissions from ' + Dir + ' (icacls exit code ' + IntToStr(ResultCode) + ')')
-  else
-  begin
-    Log('Could not run icacls on ' + Dir);
-    Result := False;
-  end;
+  Trusted := (not Unsafe) and (not Reparse) and (not AncestorsUnsafe) and
+             (not DataUnsafe) and (not DataReparse) and (not DataAnc);
 end;
 
-// Checks one directory, then removes a legacy Everyone grant and restores
-// trusted ownership if needed. The directory is never modified when it already
-// passes, and reparse points are rejected rather than followed. Returns False
-// if the directory still fails the check afterwards.
-function RepairOneLocation(Dir: String): Boolean;
-var
-  Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
-  ResultCode: Integer;
-begin
-  Result := False;
-  if Dir = '' then
-    Exit;
-  // Check the ancestors before touching anything: a replaceable ancestor or a
-  // junction would let an attacker redirect the repair.
-  Ok := CheckAcl(Dir, True, Unsafe, Reparse, AncestorsUnsafe);
-  if (not Ok) or Reparse or AncestorsUnsafe then
-  begin
-    Log('Refusing to repair ' + Dir + ' (an ancestor is replaceable, the ACL could not be checked, or the path is a reparse point).');
-    Exit;
-  end;
-  if not DirExists(Dir) then
-  begin
-    // A new destination: reject it when the nearest existing ancestor's
-    // inheritable permissions are unsafe.
-    Result := not Unsafe;
-    Exit;
-  end;
-  if not Unsafe then
-  begin
-    Result := True;
-    Exit;
-  end;
-  if not RemoveEveryoneAce(Dir) then
-    Exit;
-  // Ownership may have been taken while the legacy grant was in place.
-  if not Exec(ExpandConstant('{sysnative}\icacls.exe'),
-              '"' + Dir + '" /setowner *S-1-5-32-544 /C /Q',
-              '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-  begin
-    Log('Could not restore trusted ownership on ' + Dir);
-    Exit;
-  end;
-  Ok := CheckAcl(Dir, True, Unsafe, Reparse, AncestorsUnsafe);
-  Result := Ok and (not Unsafe) and (not Reparse) and (not AncestorsUnsafe);
-  if not Result then
-    Log('The permissions on ' + Dir + ' could not be repaired.');
-end;
-
-// Repairs every location the legacy installer could have granted rights on,
-// independently, without recursing through the tree. Fails closed if any of
-// them still has unsafe permissions or ownership.
 // Walks the tree without following reparse points and checks every directory
 // (for modification rights) and every shipped code file. Returns True when the
 // check completed, storing in Unsafe and Reparse whether the tree contains
-// something that must not survive an elevated install.
+// something that must not receive an elevated install.
 function ValidateTree(Dir: String; var Unsafe, Reparse: Boolean): Boolean;
 var
   ScriptFile, Script, Params: String;
@@ -553,65 +512,6 @@ begin
   DeleteFile(ScriptFile);
 end;
 
-function RepairLegacyAcls(Dir: String): Boolean;
-var
-  Ok, Unsafe, Reparse: Boolean;
-begin
-  Result := True;
-  if Dir = '' then
-    Exit;
-  // RepairOneLocation also validates the ancestor chain, or the nearest
-  // existing ancestor when the destination does not exist yet.
-  if not RepairOneLocation(Dir) then
-  begin
-    Result := False;
-    Exit;
-  end;
-  if not DirExists(Dir) then
-    Exit;
-  if not RepairOneLocation(JoinDir(Dir, 'basemap_cache')) then
-  begin
-    Result := False;
-    Exit;
-  end;
-  if not RepairOneLocation(JoinDir(Dir, 'lang')) then
-  begin
-    Result := False;
-    Exit;
-  end;
-  if not RepairOneLocation(JoinDir(Dir, 'proj')) then
-  begin
-    Result := False;
-    Exit;
-  end;
-  if not RepairOneLocation(JoinDir(Dir, 'spreg_engine')) then
-  begin
-    Result := False;
-    Exit;
-  end;
-  if not RepairOneLocation(JoinDir(Dir, 'spreg_engine\manifest')) then
-  begin
-    Result := False;
-    Exit;
-  end;
-  if not RepairOneLocation(JoinDir(Dir, 'spreg_engine\solver')) then
-  begin
-    Result := False;
-    Exit;
-  end;
-  if not RepairOneLocation(JoinDir(Dir, 'web_plugins')) then
-  begin
-    Result := False;
-    Exit;
-  end;
-  // Fail closed if any other directory or shipped code file still has unsafe
-  // permissions, or if any entry in the tree is a reparse point.
-  Ok := ValidateTree(Dir, Unsafe, Reparse);
-  Result := Ok and (not Unsafe) and (not Reparse);
-  if not Result then
-    Log('The installation tree at ' + Dir + ' still has unsafe permissions or a reparse point.');
-end;
-
 // True when a shipped file has safe ownership and permissions. A missing file
 // is not a problem here (it is simply not installed).
 function FileIsTrusted(Path: String): Boolean;
@@ -625,10 +525,60 @@ begin
   Result := Ok and (not Unsafe) and (not Reparse) and (not AncestorsUnsafe);
 end;
 
+// True when Path's ancestors are trusted and it is not a reparse point. The
+// path itself may be writable: it is about to be deleted.
+function ValidateAncestors(Path: String): Boolean;
+var
+  Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
+begin
+  Ok := CheckAcl(Path, True, Unsafe, Reparse, AncestorsUnsafe);
+  Result := Ok and (not Reparse) and (not AncestorsUnsafe);
+  if not Result then
+    Log('The previous installation folder or one of its ancestors is not safe to remove: ' + Path);
+end;
+
+// True when Dir is a safe destination: its parents cannot be replaced, and an
+// existing tree contains no unsafe permissions, code files or reparse points.
+// A destination that does not exist yet is accepted when its nearest existing
+// ancestor is safe, or when the permissions cannot be checked at all (non-NTFS
+// or UNC), which keeps fresh installs working.
+function ValidateDestination(Dir: String): Boolean;
+var
+  Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
+begin
+  Result := False;
+  Ok := CheckAcl(Dir, True, Unsafe, Reparse, AncestorsUnsafe);
+  if not Ok then
+  begin
+    if not DirExists(Dir) then
+    begin
+      Log('Warning: could not verify the permissions of the destination; continuing because the folder does not exist: ' + Dir);
+      Result := True;
+    end
+    else
+      Log('Cannot verify the permissions of the destination: ' + Dir);
+    Exit;
+  end;
+  if Reparse or AncestorsUnsafe then
+  begin
+    Log('The destination or one of its parent folders can be replaced by another user: ' + Dir);
+    Exit;
+  end;
+  if not DirExists(Dir) then
+  begin
+    Result := not Unsafe;
+    Exit;
+  end;
+  if not ValidateTree(Dir, Unsafe, Reparse) then
+    Exit;
+  Result := (not Unsafe) and (not Reparse);
+  if not Result then
+    Log('The destination tree contains unsafe permissions or a reparse point: ' + Dir);
+end;
+
 // Returns the previous version's uninstaller path only when it comes from the
 // machine-wide registration, that folder was recorded by a fixed installer,
-// and the file, its folder and its ancestors pass the check. Returns ''
-// otherwise.
+// and the uninstaller and its log pass the check. Returns '' otherwise.
 function FindTrustedUninstaller: String;
 var
   Candidate: String;
@@ -654,51 +604,65 @@ begin
   end;
 end;
 
-procedure DeleteOldUninstallerFiles;
-var
-  ExePath: String;
-begin
-  ExePath := PreviousUninstaller;
-  if ExePath = '' then
-    Exit;
-  // Inno appends to an existing uninstall log by default; never reuse a log
-  // that a standard user could have edited.
-  DeleteFile(ChangeFileExt(ExePath, '.dat'));
-  DeleteFile(ChangeFileExt(ExePath, '.msg'));
-  DeleteFile(ExePath);
-end;
-
-// True when Dir, or the nearest existing ancestor of a new destination, and
-// every ancestor up to the drive root are safe for an elevated installation.
-function ValidateDestination(Dir: String): Boolean;
-var
-  Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
-begin
-  Ok := CheckAcl(Dir, True, Unsafe, Reparse, AncestorsUnsafe);
-  Result := Ok and (not Unsafe) and (not Reparse) and (not AncestorsUnsafe);
-  if not Result then
-    Log('The destination ' + Dir + ' or one of its ancestors is not safe for an elevated installation.');
-end;
-
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Dir: String;
+  SameDir: Boolean;
 begin
   Result := '';
-  if LegacyRepairFailed then
-  begin
-    Result := 'GeoDa could not repair the permissions of the previous installation folder. Run Setup again as an administrator, or remove that folder manually.';
-    Exit;
-  end;
   Dir := ExpandConstant('{app}');
-  if not ValidateDestination(Dir) then
+  SameDir := (PreviousInstallDir <> '') and
+             (CompareText(NormalizeDir(Dir), NormalizeDir(PreviousInstallDir)) = 0);
+
+  if SkipOldUninstaller and (PreviousInstallDir <> '') then
   begin
-    Result := 'GeoDa cannot install into this folder because it, or one of its parent folders, can be modified by other users. Choose a different folder, then run Setup again.';
-    Exit;
+    if not ValidateAncestors(PreviousInstallDir) then
+    begin
+      // Do not touch a folder that cannot be verified. Installing to a
+      // different, safe folder is still allowed.
+      if SameDir then
+      begin
+        Result := 'GeoDa cannot safely remove the previous installation folder because it, or one of its parent folders, can be modified by other users, or could not be verified. Run Setup again as an administrator, or remove that folder manually.';
+        Exit;
+      end;
+      if not ValidateDestination(Dir) then
+      begin
+        Result := 'GeoDa cannot install into this folder because it, or one of its parent folders, can be modified by other users. Choose a different folder, then run Setup again.';
+        Exit;
+      end;
+      Log('Warning: the previous installation folder was left in place because it could not be verified: ' + PreviousInstallDir);
+    end
+    else
+    begin
+      // Re-check immediately before the destructive step.
+      if not ValidateAncestors(PreviousInstallDir) then
+      begin
+        Result := 'GeoDa could not verify the previous installation folder immediately before removing it. Run Setup again.';
+        Exit;
+      end;
+      if not DelTree(PreviousInstallDir, True, True, True) then
+      begin
+        Result := 'GeoDa could not remove the previous installation folder. Make sure no GeoDa process is running, then run Setup again.';
+        Exit;
+      end;
+      Log('Removed the previous installation folder: ' + PreviousInstallDir);
+      if (not SameDir) and (not ValidateDestination(Dir)) then
+      begin
+        Result := 'GeoDa cannot install into this folder because it, or one of its parent folders, can be modified by other users. Choose a different folder, then run Setup again.';
+        Exit;
+      end;
+      // When SameDir is true the old tree is gone; Inno recreates the folder
+      // with the ACL inherited from its validated parent.
+    end;
+  end
+  else
+  begin
+    if not ValidateDestination(Dir) then
+    begin
+      Result := 'GeoDa cannot install into this folder because it, or one of its parent folders, can be modified by other users. Choose a different folder, then run Setup again.';
+      Exit;
+    end;
   end;
-  // Delete the old uninstaller only after every permission check has passed.
-  if SkipOldUninstaller then
-    DeleteOldUninstallerFiles;
 end;
 
 function GetUninstallParameters: string;
@@ -775,12 +739,11 @@ begin
   Result := True; // in case when no previous version is found
   UninstallAttempted := False;
   SkipOldUninstaller := False;
-  LegacyRepairFailed := False;
   PreviousInstallDir := GetExistingInstallDir;
-  PreviousUninstaller := GetExistingUninstaller;
 
-  // Decide whether the previous uninstaller may run *before* changing any ACL:
-  // repairing a writable folder first would make a tampered file look safe.
+  // Decide whether the previous uninstaller may run *before* changing
+  // anything. An uninstaller that a standard user could have replaced must
+  // never be executed with this installer's privileges.
   ExePath := '';
   if IsGeoDaInstalled then
   begin
@@ -791,14 +754,10 @@ begin
       // Persistently forget the marker, so a cancelled run cannot make the
       // next attempt trust this uninstaller.
       RegDeleteValue(HKLM, 'Software\GeoDaCenter\GeoDa', 'SecureAppDir');
+      if PreviousInstallDir = '' then
+        Log('Warning: a previous GeoDa registration was found outside the standard installation folder and will be left in place.');
     end;
   end;
-
-  // {app} is not available yet in this event function (the wizard has not
-  // been created); only the previous installation folder is repaired here.
-  // The destination is handled in PrepareToInstall.
-  if SkipOldUninstaller or (not IsGeoDaInstalled) then
-    LegacyRepairFailed := not RepairLegacyAcls(PreviousInstallDir);
 
   if IsGeoDaInstalled then
   begin
@@ -807,7 +766,7 @@ begin
       // No uninstaller can safely run with this installer's privileges.
       Log('The existing GeoDa uninstaller cannot be verified as trustworthy; skipping the automatic uninstall and installing over it.');
       if not WizardSilent() then
-        MsgBox('For security, GeoDa will repair legacy folder permissions and install over the existing version instead of running the old uninstaller.', mbInformation, MB_OK);
+        MsgBox('For security, GeoDa will remove the previous installation folder and reinstall it instead of running the old uninstaller.', mbInformation, MB_OK);
     end
     else if WizardSilent() then
     begin
@@ -863,9 +822,9 @@ begin
 end;
 
 // Record the folder only after a successful install of this (fixed) installer,
-// and only when the uninstaller and the shipped code it will run pass the same
-// check. Future upgrades use it to decide whether the previous uninstaller may
-// be executed; a standard user cannot create this HKLM value.
+// and only when the uninstaller, its log and the shipped code it will run pass
+// the checks. Future upgrades use it to decide whether the previous uninstaller
+// may be executed; a standard user cannot create this HKLM value.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Dir, Uninstaller, GeoDaExe, Solver: String;
@@ -887,7 +846,7 @@ begin
         Log('Warning: could not record the secure installation folder; future upgrades will install over this version instead of running its uninstaller.');
     end
     else
-      Log('Warning: the installed files did not pass the permission check; future upgrades will install over this version instead of running its uninstaller.');
+      Log('Warning: the installed uninstaller did not pass the permission check; future upgrades will install over this version instead of running its uninstaller.');
   end;
 end;
 
