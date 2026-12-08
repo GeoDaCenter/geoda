@@ -112,37 +112,6 @@ begin
   Result := not RegKeyExists(HKLM,'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\ARM64');
 end;
 
-function GetUninstallString: string;
-var
-  sUnInstPath: string;
-  sUnInstallString: String;
-begin
-  Result := '';
-  sUnInstPath := ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\GeoDa_is1'); //Your App GUID/ID
-  sUnInstallString := '';
-  if not RegQueryStringValue(HKLM, sUnInstPath, 'UninstallString', sUnInstallString) then
-    RegQueryStringValue(HKCU, sUnInstPath, 'UninstallString', sUnInstallString);
-  Result := sUnInstallString;
-end;
-
-function GetUninstallString2: string;
-var
-  sUnInstPath: string;
-  sUnInstallString: String;
-begin
-  Result := '';
-  sUnInstPath := ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\GeoDa_is2'); //Alternative App GUID/ID
-  sUnInstallString := '';
-  if not RegQueryStringValue(HKLM, sUnInstPath, 'UninstallString', sUnInstallString) then
-    RegQueryStringValue(HKCU, sUnInstPath, 'UninstallString', sUnInstallString);
-  Result := sUnInstallString;
-end;
-
-function IsUpgrade: Boolean;
-begin
-  Result := (GetUninstallString() <> '') or (GetUninstallString2() <> '');
-end;
-
 function IsGeoDaInstalled: Boolean;
 begin
   Result := RegValueExists(HKEY_LOCAL_MACHINE,'Software\Microsoft\Windows\CurrentVersion\Uninstall\GeoDa_is1', 'UninstallString') or
@@ -151,42 +120,79 @@ begin
             RegValueExists(HKEY_CURRENT_USER,'Software\Microsoft\Windows\CurrentVersion\Uninstall\GeoDa_is2', 'UninstallString');
 end;
 
-// Returns the uninstaller path registered by the previous version, if any.
-function GetExistingUninstaller: String;
-var
-  S: String;
-begin
-  S := GetUninstallString();
-  if S = '' then
-    S := GetUninstallString2();
-  Result := RemoveQuotes(S);
-end;
-
-// Returns the directory of the previous installation, taken from the
-// uninstaller registered by it.
-function GetExistingInstallDir: String;
+// Returns the uninstaller path registered under HKLM for the given uninstall
+// key, if any. Only the machine-wide registration is used to decide what may
+// run elevated: a per-user (HKCU) entry can be created by any local account.
+function GetMachineUninstallString(KeyName: String): String;
 var
   S: String;
 begin
   Result := '';
-  S := GetExistingUninstaller;
-  if S <> '' then
-  begin
-    // ExtractFilePath keeps a trailing backslash; drop it, but keep a drive
-    // root such as C:\ intact.
-    Result := ExtractFilePath(S);
-    if (Length(Result) > 3) and (Copy(Result, Length(Result), 1) = '\') then
-      Result := Copy(Result, 1, Length(Result) - 1);
-  end;
+  if RegQueryStringValue(HKLM,
+      'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + KeyName,
+      'UninstallString', S) then
+    Result := RemoveQuotes(S);
+end;
+
+// Returns the uninstaller path registered by the previous version, if any.
+function GetExistingUninstaller: String;
+begin
+  Result := GetMachineUninstallString('GeoDa_is1');
+  if Result = '' then
+    Result := GetMachineUninstallString('GeoDa_is2');
+end;
+
+// Strips trailing backslashes, but keeps a drive root such as C:\ intact.
+function NormalizeDir(Dir: String): String;
+begin
+  Result := Dir;
+  while (Length(Result) > 3) and (Copy(Result, Length(Result), 1) = '\') do
+    Result := Copy(Result, 1, Length(Result) - 1);
+end;
+
+// Returns the directory portion of a file path, without a trailing backslash.
+function GetParentDir(Path: String): String;
+begin
+  Result := NormalizeDir(ExtractFilePath(Path));
+end;
+
+// Returns the directory of the previous installation, taken from the HKLM
+// uninstaller registration.
+function GetExistingInstallDir: String;
+var
+  ExePath: String;
+begin
+  ExePath := GetExistingUninstaller;
+  if ExePath <> '' then
+    Result := GetParentDir(ExePath)
+  else
+    Result := '';
+end;
+
+// True when Dir is the folder recorded by a successful install of a fixed
+// installer (see CurStepChanged). The record lives in HKLM, so a standard
+// user cannot create it.
+function IsSecureInstallDir(Dir: String): Boolean;
+var
+  SecureDir: String;
+begin
+  Result := False;
+  if (Dir = '') or
+     (not RegQueryStringValue(HKLM, 'Software\GeoDaCenter\GeoDa',
+                              'SecureAppDir', SecureDir)) then
+    Exit;
+  Result := (SecureDir <> '') and
+            (CompareText(NormalizeDir(SecureDir), NormalizeDir(Dir)) = 0);
 end;
 
 // Decides whether the previous version's uninstaller may be executed with this
 // installer's elevated privileges. It must be an Inno Setup uninstaller
-// (unins*.exe), it must exist, and neither it nor its folder may grant write
-// access to anything except SYSTEM, Administrators, TrustedInstaller or
-// CREATOR OWNER. Returns True when the check completed, storing the answer in
-// Trusted. A False return means the check is inconclusive; callers must fail
-// safe.
+// (unins*.exe), it must exist, and neither it nor its folder may grant write,
+// delete, ACL-changing or ownership-changing rights to anything except SYSTEM,
+// Administrators, TrustedInstaller or CREATOR OWNER; the owner must be one of
+// those or the user running this installer. Returns True when the check
+// completed, storing the answer in Trusted. A False return means the check is
+// inconclusive; callers must fail safe.
 function UninstallerIsTrusted(ExePath: String; var Trusted: Boolean): Boolean;
 var
   ScriptFile, Script, Params, Name: String;
@@ -213,20 +219,25 @@ begin
     'param([string]$Path)' + #13#10 +
     '$ErrorActionPreference = ''Stop''' + #13#10 +
     '$Trusted = @(''S-1-5-18'', ''S-1-5-32-544'', ''S-1-3-0'', ''S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'')' + #13#10 +
+    '$Unsafe = [int][System.Security.AccessControl.FileSystemRights]::Write -bor [int][System.Security.AccessControl.FileSystemRights]::Delete -bor [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership' + #13#10 +
+    '$Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value' + #13#10 +
     '$Targets = @()' + #13#10 +
     'if (Test-Path -LiteralPath $Path) { $Targets += $Path }' + #13#10 +
-    '$Parent = Split-Path -LiteralPath $Path -Parent' + #13#10 +
+    '$Parent = [System.IO.Path]::GetDirectoryName($Path)' + #13#10 +
     'if (($Parent -ne $null) -and ($Parent -ne '''') -and (Test-Path -LiteralPath $Parent)) { $Targets += $Parent }' + #13#10 +
     'if ($Targets.Count -eq 0) { exit 1 }' + #13#10 +
     '$Bad = 0' + #13#10 +
     'foreach ($Target in $Targets) {' + #13#10 +
     '    $Acl = Get-Acl -LiteralPath $Target' + #13#10 +
     '    if ($null -eq $Acl) { exit 1 }' + #13#10 +
+    '    $Owner = $null' + #13#10 +
+    '    try { $Owner = $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
+    '    if (($Trusted -notcontains $Owner) -and ($Owner -ne $Me)) { $Bad++ }' + #13#10 +
     '    foreach ($Ace in $Acl.Access) {' + #13#10 +
     '        $Sid = $null' + #13#10 +
     '        try { $Sid = $Ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
     '        if (($Ace.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) -and' + #13#10 +
-    '            (($Ace.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::Write) -ne 0) -and' + #13#10 +
+    '            ((([int]$Ace.FileSystemRights) -band $Unsafe) -ne 0) -and' + #13#10 +
     '            ($Trusted -notcontains $Sid)) { $Bad++ }' + #13#10 +
     '    }' + #13#10 +
     '}' + #13#10 +
@@ -285,11 +296,39 @@ begin
   RemoveEveryoneAce(Dir + '\proj');
 end;
 
+// Returns the previous version's uninstaller path only when it comes from the
+// machine-wide registration, that folder was recorded by a fixed installer,
+// and the file/folder ACL and owner pass the check. Returns '' otherwise.
+function FindTrustedUninstaller: String;
+var
+  Candidate: String;
+  Ok, Trusted: Boolean;
+begin
+  Result := '';
+  Candidate := GetMachineUninstallString('GeoDa_is1');
+  if Candidate <> '' then
+  begin
+    Ok := UninstallerIsTrusted(Candidate, Trusted);
+    if Ok and Trusted and IsSecureInstallDir(GetParentDir(Candidate)) then
+    begin
+      Result := Candidate;
+      Exit;
+    end;
+  end;
+  Candidate := GetMachineUninstallString('GeoDa_is2');
+  if Candidate <> '' then
+  begin
+    Ok := UninstallerIsTrusted(Candidate, Trusted);
+    if Ok and Trusted and IsSecureInstallDir(GetParentDir(Candidate)) then
+      Result := Candidate;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  // {app} is only final once the wizard is done; repair it here as well, in
-  // case the user selected a folder other than the default one.
+  // {app} is only final once the wizard is done; repair it here, in case the
+  // user selected a folder other than the default one.
   RepairLegacyAcls(ExpandConstant('{app}'));
 end;
 
@@ -341,45 +380,19 @@ begin
   Result := UninstallParams;
 end;
 
-function UninstallExistingGeoDa: Boolean;
+function UninstallExistingGeoDa(ExePath: String): Boolean;
 var
   iResultCode: Integer;
-  sUnInstallString: string;
-  UninstallSuccess: Boolean;
-  UninstallParams: string;
+  UninstallParams: String;
 begin
-  Result := True;
-  UninstallSuccess := False;
+  Result := False;
+  if ExePath = '' then
+    Exit;
   UninstallParams := GetUninstallParameters();
-  
-  // Try first uninstall string
-  sUnInstallString := GetUninstallString();
-  if sUnInstallString <> '' then
+  if Exec(ExePath, UninstallParams, '', SW_HIDE, ewWaitUntilTerminated, iResultCode) then
   begin
-    sUnInstallString := RemoveQuotes(sUnInstallString);
-    if Exec(ExpandConstant(sUnInstallString), UninstallParams, '', SW_HIDE, ewWaitUntilTerminated, iResultCode) then
-    begin
-      UninstallSuccess := True;
-    end;
-  end;
-  
-  // Try second uninstall string if first failed
-  if not UninstallSuccess then
-  begin
-    sUnInstallString := GetUninstallString2();
-    if sUnInstallString <> '' then
-    begin
-      sUnInstallString := RemoveQuotes(sUnInstallString);
-      if Exec(ExpandConstant(sUnInstallString), UninstallParams, '', SW_HIDE, ewWaitUntilTerminated, iResultCode) then
-      begin
-        UninstallSuccess := True;
-      end;
-    end;
-  end;
-  
-  // Wait a moment for uninstall to complete
-  if UninstallSuccess then
-  begin
+    Result := True;
+    // Wait a moment for uninstall to complete
     Sleep(2000);
   end;
 end;
@@ -388,49 +401,34 @@ function InitializeSetup: Boolean;
 var
   V: Integer;
   UninstallAttempted: Boolean;
-  OldDir: String;
   ExePath: String;
-  Trusted, CheckOk: Boolean;
 begin
   Result := True; // in case when no previous version is found
   UninstallAttempted := False;
-  OldDir := '';
-  ExePath := '';
-  CheckOk := False;
-  Trusted := False;
+
+  // Installers up to 1.22.1 granted Everyone full control on the application
+  // folder. Nothing is written there at runtime on Windows (user state lives
+  // in %APPDATA%\GeoDa), so the grant is not needed. {app} is not available
+  // yet in this event function (the wizard has not been created), so only the
+  // previous installation folder is repaired here; the destination is
+  // repaired in PrepareToInstall.
+  RepairLegacyAcls(GetExistingInstallDir);
 
   if IsGeoDaInstalled then
   begin
-    // Check the existing uninstaller before repairing the folder: one that a
-    // standard user could have replaced must not be run, even after its ACL
-    // has been fixed.
-    OldDir := GetExistingInstallDir;
-    ExePath := GetExistingUninstaller;
-    CheckOk := UninstallerIsTrusted(ExePath, Trusted);
-
-    // Installers up to 1.22.1 granted Everyone full control on the
-    // application folder. Nothing is written there at runtime on Windows
-    // (user state lives in %APPDATA%\GeoDa), so the grant is not needed.
-    RepairLegacyAcls(OldDir);
-    if CompareText(OldDir, ExpandConstant('{app}')) <> 0 then
-      RepairLegacyAcls(ExpandConstant('{app}'));
-
-    if (not CheckOk) or (not Trusted) then
+    ExePath := FindTrustedUninstaller;
+    if ExePath = '' then
     begin
-      // The old uninstaller cannot be trusted, so do not execute it with
-      // this installer's privileges; install over the existing version.
-      Log('The existing GeoDa uninstaller at ' + ExePath +
-          ' could not be verified as trustworthy; ' +
-          'skipping the automatic uninstall and installing over it.');
+      // No uninstaller can safely run with this installer's privileges.
+      Log('The existing GeoDa uninstaller cannot be verified as trustworthy; skipping the automatic uninstall and installing over it.');
       if not WizardSilent() then
         MsgBox('For security, GeoDa will repair legacy folder permissions and install over the existing version instead of running the old uninstaller.', mbInformation, MB_OK);
     end
-    // Check if installer is running in silent mode
     else if WizardSilent() then
     begin
       // In silent mode, automatically uninstall existing version
       UninstallAttempted := True;
-      if UninstallExistingGeoDa() then
+      if UninstallExistingGeoDa(ExePath) then
       begin
         // Check if uninstall was successful
         if IsGeoDaInstalled then
@@ -448,13 +446,13 @@ begin
     else
     begin
       // Interactive mode - show message box
-      V := MsgBox('An existing version of GeoDa was detected. Would you like to automatically uninstall it before installing the new version?' + #13#10 + #13#10 + 
+      V := MsgBox('An existing version of GeoDa was detected. Would you like to automatically uninstall it before installing the new version?' + #13#10 + #13#10 +
                   'Click Yes to automatically uninstall the existing version.' + #13#10 +
                   'Click No to cancel the installation.', mbInformation, MB_YESNO);
       if V = IDYES then
       begin
         UninstallAttempted := True;
-        if UninstallExistingGeoDa() then
+        if UninstallExistingGeoDa(ExePath) then
         begin
           // Check if uninstall was successful
           if IsGeoDaInstalled then
@@ -476,9 +474,34 @@ begin
       else
         Result := False; //when older version present and user chose not to uninstall
     end;
-  end
-  else
-    RepairLegacyAcls(ExpandConstant('{app}'));
+  end;
+end;
+
+// Record the folder only after a successful install of this (fixed) installer
+// and only if the uninstaller it produced passes the same check. Future
+// upgrades use it to decide whether the previous uninstaller may be executed;
+// a standard user cannot create this HKLM value.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Dir, Uninstaller: String;
+  Ok, Trusted: Boolean;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    Dir := ExpandConstant('{app}');
+    Uninstaller := ExpandConstant('{uninstallexe}');
+    Ok := UninstallerIsTrusted(Uninstaller, Trusted);
+    if Ok and Trusted then
+    begin
+      if RegWriteStringValue(HKLM, 'Software\GeoDaCenter\GeoDa',
+                             'SecureAppDir', Dir) then
+        Log('Recorded secure installation folder: ' + Dir)
+      else
+        Log('Warning: could not record the secure installation folder; future upgrades will install over this version instead of running its uninstaller.');
+    end
+    else
+      Log('Warning: the installed uninstaller did not pass the permission check; future upgrades will install over this version instead of running its uninstaller.');
+  end;
 end;
 
 var
