@@ -231,16 +231,19 @@ end;
 
 // Runs the ACL/owner check for Path in PowerShell. Returns True when the check
 // completed, storing in Unsafe whether anything other than SYSTEM,
-// Administrators, TrustedInstaller and the current user may write, delete,
-// change permissions or take ownership. When CheckParent is True the parent
-// folder is checked as well.
-function CheckAcl(Path: String; CheckParent: Boolean; var Unsafe: Boolean): Boolean;
+// Administrators, TrustedInstaller, CREATOR OWNER or the current user may
+// modify the path, and in Reparse whether the path (or an ancestor, when
+// CheckParent is True) is a reparse point. For the path and its immediate
+// parent all modification rights are checked; higher ancestors are checked for
+// the rights needed to replace a child.
+function CheckAcl(Path: String; CheckParent: Boolean; var Unsafe, Reparse: Boolean): Boolean;
 var
   ScriptFile, Script, Params, ParentFlag: String;
   ResultCode: Integer;
 begin
   Result := False;
   Unsafe := True;
+  Reparse := True;
   if (Path = '') or ((not FileExists(Path)) and (not DirExists(Path))) then
     Exit;
   ScriptFile := ExpandConstant('{tmp}\geoda-acl-check.ps1');
@@ -248,35 +251,50 @@ begin
     'param([string]$Path, [string]$CheckParent)' + #13#10 +
     '$ErrorActionPreference = ''Stop''' + #13#10 +
     '$Trusted = @(''S-1-5-18'', ''S-1-5-32-544'', ''S-1-3-0'', ''S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'')' + #13#10 +
-    '$Unsafe = [int][System.Security.AccessControl.FileSystemRights]::Write -bor [int][System.Security.AccessControl.FileSystemRights]::Delete -bor [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership' + #13#10 +
+    '$UnsafeContents = [int][System.Security.AccessControl.FileSystemRights]::Write -bor [int][System.Security.AccessControl.FileSystemRights]::Delete -bor [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership' + #13#10 +
+    '$UnsafeReplace = [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership' + #13#10 +
     '$Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value' + #13#10 +
     '$Targets = @()' + #13#10 +
-    'if (Test-Path -LiteralPath $Path) { $Targets += $Path }' + #13#10 +
+    '$Contents = @{}' + #13#10 +
+    'if (Test-Path -LiteralPath $Path) { $Targets += $Path; $Contents[$Path] = $true }' + #13#10 +
     'if ($CheckParent -eq ''1'') {' + #13#10 +
     '    $Parent = [System.IO.Path]::GetDirectoryName($Path)' + #13#10 +
-    '    if (($Parent -ne $null) -and ($Parent -ne '''') -and (Test-Path -LiteralPath $Parent)) { $Targets += $Parent }' + #13#10 +
+    '    if (($Parent -ne $null) -and ($Parent -ne '''') -and (Test-Path -LiteralPath $Parent)) { $Targets += $Parent; $Contents[$Parent] = $true }' + #13#10 +
+    '    if (($Parent -ne $null) -and ($Parent -ne '''')) {' + #13#10 +
+    '        $Cur = [System.IO.Path]::GetDirectoryName($Parent)' + #13#10 +
+    '        while (($Cur -ne $null) -and ($Cur -ne '''') -and (Test-Path -LiteralPath $Cur)) {' + #13#10 +
+    '            $Targets += $Cur' + #13#10 +
+    '            $Next = [System.IO.Path]::GetDirectoryName($Cur)' + #13#10 +
+    '            if (($Next -eq $null) -or ($Next -eq $Cur)) { break }' + #13#10 +
+    '            $Cur = $Next' + #13#10 +
+    '        }' + #13#10 +
+    '    }' + #13#10 +
     '}' + #13#10 +
     'if ($Targets.Count -eq 0) { exit 1 }' + #13#10 +
     '$Bad = 0' + #13#10 +
     'foreach ($Target in $Targets) {' + #13#10 +
+    '    $Item = Get-Item -LiteralPath $Target -Force' + #13#10 +
+    '    if ($null -eq $Item) { exit 1 }' + #13#10 +
+    '    if ((([int]$Item.Attributes) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { exit 11 }' + #13#10 +
     '    $Acl = Get-Acl -LiteralPath $Target' + #13#10 +
     '    if ($null -eq $Acl) { exit 1 }' + #13#10 +
     '    $Owner = $null' + #13#10 +
     '    try { $Owner = $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
     '    if (($Trusted -notcontains $Owner) -and ($Owner -ne $Me)) { $Bad++ }' + #13#10 +
+    '    if ($Contents.ContainsKey($Target)) { $Mask = $UnsafeContents } else { $Mask = $UnsafeReplace }' + #13#10 +
     '    foreach ($Ace in $Acl.Access) {' + #13#10 +
     '        $Sid = $null' + #13#10 +
     '        try { $Sid = $Ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
     '        if (($Ace.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) -and' + #13#10 +
-    '            ((([int]($Ace.FileSystemRights)) -band $Unsafe) -ne 0) -and' + #13#10 +
-    '            ($Trusted -notcontains $Sid)) { $Bad++ }' + #13#10 +
+    '            ((([int]($Ace.FileSystemRights)) -band $Mask) -ne 0) -and' + #13#10 +
+    '            ($Trusted -notcontains $Sid) -and ($Sid -ne $Me)) { $Bad++ }' + #13#10 +
     '    }' + #13#10 +
     '}' + #13#10 +
     'if ($Bad -gt 0) { exit 10 }' + #13#10 +
     'exit 0';
   if not SaveStringToFile(ScriptFile, Script, False) then
   begin
-    Log('Could not write the ACL check script; assuming the folder is not trustworthy.');
+    Log('Could not write the ACL check script; assuming the path is not trustworthy.');
     Exit;
   end;
   if CheckParent then
@@ -291,11 +309,19 @@ begin
     begin
       Result := True;
       Unsafe := False;
+      Reparse := False;
     end
     else if ResultCode = 10 then
     begin
       Result := True;
       Unsafe := True;
+      Reparse := False;
+    end
+    else if ResultCode = 11 then
+    begin
+      Result := True;
+      Unsafe := True;
+      Reparse := True;
     end
     else
       Log('ACL check on ' + Path + ' returned exit code ' + IntToStr(ResultCode) + '; assuming it is not trustworthy.');
@@ -307,16 +333,14 @@ end;
 
 // Decides whether the previous version's uninstaller may be executed with this
 // installer's elevated privileges. It must be an Inno Setup uninstaller
-// (unins*.exe), it must exist, and neither it nor its folder may grant write,
-// delete, ACL-changing or ownership-changing rights to anything except SYSTEM,
-// Administrators, TrustedInstaller or CREATOR OWNER; the owner must be one of
-// those or the user running this installer. Returns True when the check
-// completed, storing the answer in Trusted. A False return means the check is
-// inconclusive; callers must fail safe.
+// (unins*.exe), it must exist, and neither it, its folder, nor its ancestors
+// may be modifiable or replaceable by a non-administrator. Returns True when
+// the check completed, storing the answer in Trusted. A False return means the
+// check is inconclusive; callers must fail safe.
 function UninstallerIsTrusted(ExePath: String; var Trusted: Boolean): Boolean;
 var
   Name: String;
-  Ok, Unsafe: Boolean;
+  Ok, Unsafe, Reparse: Boolean;
 begin
   Result := False;
   Trusted := False;
@@ -334,59 +358,12 @@ begin
     Log('The registered uninstaller does not exist: ' + ExePath);
     Exit;
   end;
-  Ok := CheckAcl(ExePath, True, Unsafe);
+  Ok := CheckAcl(ExePath, True, Unsafe, Reparse);
   if Ok then
   begin
     Result := True;
-    Trusted := not Unsafe;
+    Trusted := (not Unsafe) and (not Reparse);
   end;
-end;
-
-// True when Everyone still has a write grant on Dir.
-function EveryoneHasWriteAccess(Dir: String; var Present: Boolean): Boolean;
-var
-  ScriptFile, Script, Params: String;
-  ResultCode: Integer;
-begin
-  Result := False;
-  Present := True;
-  if (Dir = '') or (not DirExists(Dir)) then
-    Exit;
-  ScriptFile := ExpandConstant('{tmp}\geoda-everyone-check.ps1');
-  Script :=
-    'param([string]$Path)' + #13#10 +
-    '$ErrorActionPreference = ''Stop''' + #13#10 +
-    '$Acl = Get-Acl -LiteralPath $Path' + #13#10 +
-    'if ($null -eq $Acl) { exit 1 }' + #13#10 +
-    '$Bad = @($Acl.Access | Where-Object {' + #13#10 +
-    '    $Sid = $null' + #13#10 +
-    '    try { $Sid = $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
-    '    ($Sid -eq ''S-1-1-0'') -and ($_.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) -and ((([int]($_.FileSystemRights)) -band 278) -ne 0)' + #13#10 +
-    '})' + #13#10 +
-    'if ($Bad.Count -gt 0) { exit 10 }' + #13#10 +
-    'exit 0';
-  if not SaveStringToFile(ScriptFile, Script, False) then
-    Exit;
-  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" "' + Dir + '"';
-  if Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
-          Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-  begin
-    if ResultCode = 0 then
-    begin
-      Result := True;
-      Present := False;
-    end
-    else if ResultCode = 10 then
-    begin
-      Result := True;
-      Present := True;
-    end
-    else
-      Log('Everyone-permission check on ' + Dir + ' returned exit code ' + IntToStr(ResultCode) + '; assuming it could not be checked.');
-  end
-  else
-    Log('Could not run PowerShell to check Everyone permissions on ' + Dir);
-  DeleteFile(ScriptFile);
 end;
 
 // Removes any Everyone grant from Dir. Returns False only when icacls could
@@ -409,59 +386,114 @@ begin
   end;
 end;
 
-// Repairs the legacy Everyone grant and restores trusted ownership. Returns
-// False when a legacy grant could not be removed or the folder still fails the
-// ACL/owner check.
-function RepairLegacyAcls(Dir: String): Boolean;
+// Checks one directory, then removes a legacy Everyone grant and restores
+// trusted ownership if needed. The directory is never modified when it already
+// passes, and reparse points are rejected rather than followed. Returns False
+// if the directory still fails the check afterwards.
+function RepairOneLocation(Dir: String): Boolean;
 var
-  Ok, Present, Unsafe: Boolean;
+  Ok, Unsafe, Reparse: Boolean;
   ResultCode: Integer;
+begin
+  Result := False;
+  if (Dir = '') or (not DirExists(Dir)) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  Ok := CheckAcl(Dir, False, Unsafe, Reparse);
+  if (not Ok) or Reparse then
+  begin
+    Log('Refusing to repair ' + Dir + ' (the ACL could not be checked or it is a reparse point).');
+    Exit;
+  end;
+  if not Unsafe then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if not RemoveEveryoneAce(Dir) then
+    Exit;
+  // Ownership may have been taken while the legacy grant was in place.
+  if not Exec(ExpandConstant('{sysnative}\icacls.exe'),
+              '"' + Dir + '" /setowner *S-1-5-32-544 /C /Q',
+              '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    Log('Could not restore trusted ownership on ' + Dir);
+    Exit;
+  end;
+  Ok := CheckAcl(Dir, False, Unsafe, Reparse);
+  Result := Ok and (not Unsafe) and (not Reparse);
+  if not Result then
+    Log('The permissions on ' + Dir + ' could not be repaired.');
+end;
+
+// Repairs every location the legacy installer could have granted rights on,
+// independently, without recursing through the tree. Fails closed if any of
+// them still has unsafe permissions or ownership.
+function RepairLegacyAcls(Dir: String): Boolean;
 begin
   Result := True;
   if Dir = '' then
     Exit;
   if not DirExists(Dir) then
     Exit;
-  Ok := EveryoneHasWriteAccess(Dir, Present);
-  if not Ok then
-  begin
-    Log('Could not determine whether ' + Dir + ' has a legacy Everyone grant.');
-    Result := False;
-    Exit;
-  end;
-  if not Present then
-    Exit;
-  if not RemoveEveryoneAce(Dir) then
+  if not RepairOneLocation(Dir) then
   begin
     Result := False;
     Exit;
   end;
-  RemoveEveryoneAce(JoinDir(Dir, 'basemap_cache'));
-  RemoveEveryoneAce(JoinDir(Dir, 'lang'));
-  RemoveEveryoneAce(JoinDir(Dir, 'proj'));
-  // The grant let a standard user take ownership; without this they could
-  // restore write access to the executables.
-  if Exec(ExpandConstant('{sysnative}\icacls.exe'),
-          '"' + Dir + '" /setowner *S-1-5-32-544 /T /C /Q',
-          '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    Log('Restored Administrators ownership on ' + Dir + ' (icacls exit code ' + IntToStr(ResultCode) + ')')
-  else
+  if not RepairOneLocation(JoinDir(Dir, 'basemap_cache')) then
   begin
-    Log('Could not restore trusted ownership on ' + Dir);
     Result := False;
     Exit;
   end;
-  Ok := CheckAcl(Dir, False, Unsafe);
-  if (not Ok) or Unsafe then
+  if not RepairOneLocation(JoinDir(Dir, 'lang')) then
   begin
-    Log('The legacy permissions on ' + Dir + ' could not be repaired.');
     Result := False;
+    Exit;
   end;
+  if not RepairOneLocation(JoinDir(Dir, 'proj')) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not RepairOneLocation(JoinDir(Dir, 'spreg_engine')) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not RepairOneLocation(JoinDir(Dir, 'spreg_engine\manifest')) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not RepairOneLocation(JoinDir(Dir, 'spreg_engine\solver')) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not RepairOneLocation(JoinDir(Dir, 'web_plugins')) then
+    Result := False;
+end;
+
+// True when a shipped file has safe ownership and permissions. A missing file
+// is not a problem here (it is simply not installed).
+function FileIsTrusted(Path: String): Boolean;
+var
+  Ok, Unsafe, Reparse: Boolean;
+begin
+  Result := True;
+  if not FileExists(Path) then
+    Exit;
+  Ok := CheckAcl(Path, False, Unsafe, Reparse);
+  Result := Ok and (not Unsafe) and (not Reparse);
 end;
 
 // Returns the previous version's uninstaller path only when it comes from the
 // machine-wide registration, that folder was recorded by a fixed installer,
-// and the file/folder ACL and owner pass the check. Returns '' otherwise.
+// and the file, its folder and its ancestors pass the check. Returns ''
+// otherwise.
 function FindTrustedUninstaller: String;
 var
   Candidate: String;
@@ -506,8 +538,6 @@ var
   Dir: String;
 begin
   Result := '';
-  if SkipOldUninstaller then
-    DeleteOldUninstallerFiles;
   if LegacyRepairFailed then
   begin
     Result := 'GeoDa could not repair the permissions of the previous installation folder. Run Setup again as an administrator, or remove that folder manually.';
@@ -517,7 +547,13 @@ begin
   if SkipOldUninstaller or
      (CompareText(NormalizeDir(Dir), NormalizeDir(PreviousInstallDir)) <> 0) then
     if not RepairLegacyAcls(Dir) then
+    begin
       Result := 'GeoDa could not repair the permissions of the installation folder. Choose a different folder, or repair its ownership and remove any Everyone full-control entry, then run Setup again.';
+      Exit;
+    end;
+  // Delete the old uninstaller only after every permission check has passed.
+  if SkipOldUninstaller then
+    DeleteOldUninstallerFiles;
 end;
 
 function GetUninstallParameters: string;
@@ -681,21 +717,23 @@ begin
   end;
 end;
 
-// Record the folder only after a successful install of this (fixed) installer
-// and only if the uninstaller it produced passes the same check. Future
-// upgrades use it to decide whether the previous uninstaller may be executed;
-// a standard user cannot create this HKLM value.
+// Record the folder only after a successful install of this (fixed) installer,
+// and only when the uninstaller and the shipped code it will run pass the same
+// check. Future upgrades use it to decide whether the previous uninstaller may
+// be executed; a standard user cannot create this HKLM value.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Dir, Uninstaller: String;
+  Dir, Uninstaller, GeoDaExe, Solver: String;
   Ok, Trusted: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
     Dir := ExpandConstant('{app}');
     Uninstaller := ExpandConstant('{uninstallexe}');
+    GeoDaExe := JoinDir(Dir, 'GeoDa.exe');
+    Solver := JoinDir(JoinDir(Dir, 'spreg_engine'), 'solver\solve.py');
     Ok := UninstallerIsTrusted(Uninstaller, Trusted);
-    if Ok and Trusted then
+    if Ok and Trusted and FileIsTrusted(GeoDaExe) and FileIsTrusted(Solver) then
     begin
       if RegWriteStringValue(HKLM, 'Software\GeoDaCenter\GeoDa',
                              'SecureAppDir', Dir) then
@@ -704,7 +742,7 @@ begin
         Log('Warning: could not record the secure installation folder; future upgrades will install over this version instead of running its uninstaller.');
     end
     else
-      Log('Warning: the installed uninstaller did not pass the permission check; future upgrades will install over this version instead of running its uninstaller.');
+      Log('Warning: the installed files did not pass the permission check; future upgrades will install over this version instead of running its uninstaller.');
   end;
 end;
 
