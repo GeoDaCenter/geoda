@@ -303,11 +303,19 @@ end;
 // PowerShell-based ACL check.
 function NearestExistingAncestorIsTrusted(Dir: String): Boolean;
 var
-  Cur: String;
+  Cur, Parent: String;
 begin
   Cur := NormalizeDir(Dir);
   while (Cur <> '') and (not DirExists(Cur)) do
-    Cur := GetParentDir(Cur);
+  begin
+    Parent := GetParentDir(Cur);
+    if (Parent = '') or (Parent = Cur) then
+    begin
+      Cur := '';
+      Break;
+    end;
+    Cur := Parent;
+  end;
   Result := (Cur <> '') and IsTrustedAncestorDir(Cur);
 end;
 
