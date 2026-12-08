@@ -99,6 +99,14 @@ Source: "..\..\libraries\bin\gdal-data\*"; DestDir: "{app}\data"; Flags: recurse
 
 ;Source: "Readme.txt"; DestDir: "{app}"; Flags: isreadme
 
+[InstallDelete]
+; Delete the previous application tree before copying so a DLL planted on
+; GeoDa's search path or an extra spreg_engine module cannot survive an
+; install-over. GeoDa keeps user state in %APPDATA%\GeoDa, so {app} holds no
+; user data. The Check limits the deletion to the previous GeoDa folder or a
+; folder that actually contains GeoDa.exe.
+Type: filesandordirs; Name: "{app}\*"; Check: ShouldCleanOldInstall
+
 [Icons]
 Name: "{group}\GeoDa"; Filename: "{app}\GeoDa.exe"
 ;Name: "{group}\GeoDa"; Filename: "{app}\run_geoda.bat"; IconFilename: "{app}\GeoDa.ico"
@@ -131,9 +139,27 @@ Root: "HKLM"; Subkey: "SOFTWARE\Wow6432Node\Microsoft\Internet Explorer\MAIN\Fea
 ;Root: "HKLM"; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers\"; ValueType: String; ValueName: "{app}\GeoDa.exe"; ValueData: "RUNASADMIN"; Flags: uninsdeletekeyifempty uninsdeletevalue; MinVersion: 0,6.1
 
 [Code]
+const
+  FILE_ATTRIBUTE_REPARSE_POINT = $400;
+
+// GetVolumeInformation and GetDriveType are not built-in support functions;
+// declare them so the installer can tell a local NTFS volume (where the ACL
+// check applies) from FAT, exFAT, a UNC share or a mapped network drive
+// (where it must not block a fresh install).
+function GetVolumeInformation(
+  lpRootPathName: string; lpVolumeNameBuffer: string; nVolumeNameSize: DWORD;
+  var lpVolumeSerialNumber: DWORD; var lpMaximumComponentLength: DWORD;
+  var lpFileSystemFlags: DWORD; lpFileSystemNameBuffer: string;
+  nFileSystemNameSize: DWORD): BOOL;
+  external 'GetVolumeInformationW@kernel32.dll stdcall';
+
+function GetDriveTypeW(lpRootPathName: string): DWORD;
+  external 'GetDriveTypeW@kernel32.dll stdcall';
+
 var
   PreviousInstallDir: String;
   SkipOldUninstaller: Boolean;
+  AclCheckInconclusive: Boolean;
 
 function IsX64: Boolean;
 begin
@@ -213,22 +239,47 @@ begin
   end;
 end;
 
-// Returns the previous installation folder. HKLM is authoritative; an HKCU
-// entry is accepted only when it points at the standard Program Files folder,
-// because a standard user can forge the HKCU path.
+// Inno Setup names its uninstaller unins<number>.exe. Requiring the same
+// prefix and extension keeps the per-user cleanup from acting on an arbitrary
+// executable.
+function IsInnoUninstallerName(Name: String): Boolean;
+begin
+  Result := (CompareText(Copy(Name, 1, 5), 'unins') = 0) and
+            (CompareText(ExtractFileExt(Name), '.exe') = 0);
+end;
+
+// Returns the previous installation folder. HKLM is authoritative. An HKCU
+// registration is only used to locate a folder for cleanup, never to decide
+// what may run elevated, and it must look like a GeoDa uninstaller pointing at
+// a folder that actually contains GeoDa.exe. The removal step still validates
+// the ancestors before deleting anything.
 function GetExistingInstallDir: String;
 var
-  Candidate, DefaultDir: String;
+  Candidate, DefaultDir, ExePath: String;
 begin
   Result := GetParentDir(GetExistingUninstaller);
   if Result <> '' then
     Exit;
-  Candidate := GetParentDir(GetUserUninstallString('GeoDa_is1'));
+  ExePath := GetUserUninstallString('GeoDa_is1');
+  if ExePath = '' then
+    ExePath := GetUserUninstallString('GeoDa_is2');
+  if ExePath = '' then
+    Exit;
+  if not IsInnoUninstallerName(ExtractFileName(ExePath)) then
+  begin
+    Log('Ignoring the per-user uninstall entry: it is not an Inno Setup uninstaller (' + ExePath + ').');
+    Exit;
+  end;
+  Candidate := GetParentDir(ExePath);
   if Candidate = '' then
-    Candidate := GetParentDir(GetUserUninstallString('GeoDa_is2'));
+    Exit;
   DefaultDir := ExpandConstant('{pf}\GeoDa Software');
-  if (Candidate <> '') and
-     (CompareText(NormalizeDir(Candidate), NormalizeDir(DefaultDir)) = 0) then
+  if CompareText(NormalizeDir(Candidate), NormalizeDir(DefaultDir)) = 0 then
+  begin
+    Result := Candidate;
+    Exit;
+  end;
+  if FileExists(JoinDir(Candidate, 'GeoDa.exe')) then
     Result := Candidate;
 end;
 
@@ -246,6 +297,56 @@ begin
     Exit;
   Result := (SecureDir <> '') and
             (CompareText(NormalizeDir(SecureDir), NormalizeDir(Dir)) = 0);
+end;
+
+// True when Path is on a network share, where the NTFS ACL check does not
+// apply.
+function IsUncPath(Path: String): Boolean;
+begin
+  Result := (Copy(Path, 1, 2) = '\\') or (Copy(Path, 1, 2) = '//');
+end;
+
+// True when Path is a mapped network drive. Get-Acl over SMB is not a local
+// ACL check and may fail or inspect the server instead.
+function IsRemotePath(Path: String): Boolean;
+var
+  Root: String;
+begin
+  Result := False;
+  Root := ExtractFileDrive(Path);
+  if Root = '' then
+    Exit;
+  Result := GetDriveTypeW(Root + '\') = 4; // DRIVE_REMOTE
+end;
+
+// True when Path lives on an NTFS volume. FAT/exFAT and network paths have no
+// NTFS ACLs, so the check cannot run there.
+function IsNtfsPath(Path: String): Boolean;
+var
+  Root, VolName, FsName: String;
+  Serial, MaxComp, Flags: DWORD;
+begin
+  Result := False;
+  Root := ExtractFileDrive(Path);
+  if Root = '' then
+    Exit;
+  Root := Root + '\';
+  SetLength(VolName, 260);
+  SetLength(FsName, 260);
+  if GetVolumeInformation(Root, VolName, Length(VolName), Serial, MaxComp, Flags,
+                          FsName, Length(FsName)) then
+  begin
+    if Pos(#0, FsName) > 0 then
+      FsName := Copy(FsName, 1, Pos(#0, FsName) - 1);
+    Result := CompareText(Trim(FsName), 'NTFS') = 0;
+  end;
+end;
+
+// True when the local NTFS ACL check can run for Path.
+function CanVerifyAcl(Path: String): Boolean;
+begin
+  Result := (Path <> '') and (not IsUncPath(Path)) and
+            (not IsRemotePath(Path)) and IsNtfsPath(Path);
 end;
 
 // Runs the ACL/owner check for Path in PowerShell. Returns True when the check
@@ -332,6 +433,7 @@ begin
     'exit 0';
   if not SaveStringToFile(ScriptFile, Script, False) then
   begin
+    AclCheckInconclusive := True;
     Log('Could not write the ACL check script; assuming the path is not trustworthy.');
     Exit;
   end;
@@ -372,10 +474,16 @@ begin
       AncestorsUnsafe := True;
     end
     else
+    begin
+      AclCheckInconclusive := True;
       Log('ACL check on ' + Path + ' returned exit code ' + IntToStr(ResultCode) + '; assuming it is not trustworthy.');
+    end;
   end
   else
+  begin
+    AclCheckInconclusive := True;
     Log('Could not run PowerShell to check the ACL of ' + Path + '; assuming it is not trustworthy.');
+  end;
   DeleteFile(ScriptFile);
 end;
 
@@ -395,8 +503,7 @@ begin
   if ExePath = '' then
     Exit;
   Name := ExtractFileName(ExePath);
-  if (CompareText(Copy(Name, 1, 5), 'unins') <> 0) or
-     (CompareText(ExtractFileExt(Name), '.exe') <> 0) then
+  if not IsInnoUninstallerName(Name) then
   begin
     Log('The registered uninstaller is not an Inno Setup uninstaller: ' + ExePath);
     Exit;
@@ -427,7 +534,7 @@ end;
 // (for modification rights) and every shipped code file. Returns True when the
 // check completed, storing in Unsafe and Reparse whether the tree contains
 // something that must not receive an elevated install.
-function ValidateTree(Dir: String; var Unsafe, Reparse: Boolean): Boolean;
+function ValidateTree(Dir: String; ReparseOnly: Boolean; var Unsafe, Reparse: Boolean): Boolean;
 var
   ScriptFile, Script, Params: String;
   ResultCode: Integer;
@@ -439,7 +546,7 @@ begin
     Exit;
   ScriptFile := ExpandConstant('{tmp}\geoda-tree-check.ps1');
   Script :=
-    'param([string]$Path)' + #13#10 +
+    'param([string]$Path, [string]$ReparseOnly)' + #13#10 +
     '$ErrorActionPreference = ''Stop''' + #13#10 +
     '$Trusted = @(''S-1-5-18'', ''S-1-5-32-544'', ''S-1-3-0'', ''S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'')' + #13#10 +
     '$Unsafe = [int][System.Security.AccessControl.FileSystemRights]::Write -bor [int][System.Security.AccessControl.FileSystemRights]::Delete -bor [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership' + #13#10 +
@@ -450,26 +557,27 @@ begin
     '$Stack.Push($Path)' + #13#10 +
     'while ($Stack.Count -gt 0) {' + #13#10 +
     '    $Entry = $Stack.Pop()' + #13#10 +
-    '    $Leaf = [System.IO.Path]::GetFileName($Entry)' + #13#10 +
-    '    if (([System.IO.Path]::GetDirectoryName($Entry) -eq $Path) -and ($Leaf -match ''^unins[0-9]+\.(exe|dat|msg)$'')) { continue }' + #13#10 +
     '    $Item = Get-Item -LiteralPath $Entry -Force' + #13#10 +
     '    if ($null -eq $Item) { exit 1 }' + #13#10 +
     '    if ((([int]$Item.Attributes) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { exit 11 }' + #13#10 +
     '    $IsDir = ((([int]$Item.Attributes) -band [int][System.IO.FileAttributes]::Directory) -ne 0)' + #13#10 +
-    '    if (-not $IsDir) {' + #13#10 +
-    '        if ($CodeExt -notcontains ([System.IO.Path]::GetExtension($Entry).ToLowerInvariant())) { continue }' + #13#10 +
-    '    }' + #13#10 +
-    '    $Acl = Get-Acl -LiteralPath $Entry' + #13#10 +
-    '    if ($null -eq $Acl) { exit 1 }' + #13#10 +
-    '    $Owner = $null' + #13#10 +
-    '    try { $Owner = $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
-    '    if (($Trusted -notcontains $Owner) -and ($Owner -ne $Me)) { $Bad++ }' + #13#10 +
-    '    foreach ($Ace in $Acl.Access) {' + #13#10 +
-    '        $Sid = $null' + #13#10 +
-    '        try { $Sid = $Ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
-    '        if (($Ace.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) -and' + #13#10 +
-    '            ((([int]($Ace.FileSystemRights)) -band $Unsafe) -ne 0) -and' + #13#10 +
-    '            ($Trusted -notcontains $Sid) -and ($Sid -ne $Me)) { $Bad++ }' + #13#10 +
+    '    if ($ReparseOnly -ne ''1'') {' + #13#10 +
+    '        $Leaf = [System.IO.Path]::GetFileName($Entry)' + #13#10 +
+    '        $Skip = (([System.IO.Path]::GetDirectoryName($Entry) -eq $Path) -and ($Leaf -match ''^unins[0-9]+\.(exe|dat|msg)$''))' + #13#10 +
+    '        if ((-not $Skip) -and ($IsDir -or ($CodeExt -contains ([System.IO.Path]::GetExtension($Entry).ToLowerInvariant())))) {' + #13#10 +
+    '            $Acl = Get-Acl -LiteralPath $Entry' + #13#10 +
+    '            if ($null -eq $Acl) { exit 1 }' + #13#10 +
+    '            $Owner = $null' + #13#10 +
+    '            try { $Owner = $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
+    '            if (($Trusted -notcontains $Owner) -and ($Owner -ne $Me)) { $Bad++ }' + #13#10 +
+    '            foreach ($Ace in $Acl.Access) {' + #13#10 +
+    '                $Sid = $null' + #13#10 +
+    '                try { $Sid = $Ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
+    '                if (($Ace.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) -and' + #13#10 +
+    '                    ((([int]($Ace.FileSystemRights)) -band $Unsafe) -ne 0) -and' + #13#10 +
+    '                    ($Trusted -notcontains $Sid) -and ($Sid -ne $Me)) { $Bad++ }' + #13#10 +
+    '            }' + #13#10 +
+    '        }' + #13#10 +
     '    }' + #13#10 +
     '    if ($IsDir) {' + #13#10 +
     '        foreach ($Child in [System.IO.Directory]::GetFileSystemEntries($Entry)) { $Stack.Push($Child) }' + #13#10 +
@@ -482,7 +590,10 @@ begin
     Log('Could not write the tree check script; assuming the tree is not trustworthy.');
     Exit;
   end;
-  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" "' + Dir + '"';
+  if ReparseOnly then
+    Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" "' + Dir + '" "1"'
+  else
+    Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" "' + Dir + '" "0"';
   if Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
           Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
@@ -547,16 +658,28 @@ var
   Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
 begin
   Result := False;
-  Ok := CheckAcl(Dir, True, Unsafe, Reparse, AncestorsUnsafe);
-  if not Ok then
+  AclCheckInconclusive := False;
+  if Dir = '' then
+    Exit;
+  // FAT/exFAT, UNC shares and mapped network drives have no local NTFS ACLs.
+  // A fresh destination is allowed (Setup used to install to such media); an
+  // existing folder cannot be verified and is refused.
+  if not CanVerifyAcl(Dir) then
   begin
     if not DirExists(Dir) then
     begin
-      Log('Warning: could not verify the permissions of the destination; continuing because the folder does not exist: ' + Dir);
+      Log('Skipping the ACL check for the new destination ' + Dir + ' (not local NTFS or a network path).');
       Result := True;
     end
     else
-      Log('Cannot verify the permissions of the destination: ' + Dir);
+      Log('Cannot verify the permissions of the existing destination ' + Dir + ' (not local NTFS or a network path).');
+    Exit;
+  end;
+  Ok := CheckAcl(Dir, True, Unsafe, Reparse, AncestorsUnsafe);
+  if not Ok then
+  begin
+    AclCheckInconclusive := True;
+    Log('Cannot verify the permissions of the destination: ' + Dir);
     Exit;
   end;
   if Reparse or AncestorsUnsafe then
@@ -569,7 +692,7 @@ begin
     Result := not Unsafe;
     Exit;
   end;
-  if not ValidateTree(Dir, Unsafe, Reparse) then
+  if not ValidateTree(Dir, False, Unsafe, Reparse) then
     Exit;
   Result := (not Unsafe) and (not Reparse);
   if not Result then
@@ -604,13 +727,39 @@ begin
   end;
 end;
 
+// Used by [InstallDelete]: only clean the previous GeoDa folder (or a tree
+// that really contains GeoDa.exe), never an arbitrary folder the user chose.
+function ShouldCleanOldInstall: Boolean;
+var
+  Dir: String;
+begin
+  Dir := ExpandConstant('{app}');
+  Result := FileExists(JoinDir(Dir, 'GeoDa.exe')) or
+            ((PreviousInstallDir <> '') and
+             (CompareText(NormalizeDir(Dir), NormalizeDir(PreviousInstallDir)) = 0));
+end;
+
+// User-facing reason a destination was rejected, based on why the check
+// failed: unverifiable filesystem, unavailable ACL check, or unsafe rights.
+function DestinationErrorMessage(Dir: String): String;
+begin
+  if (not CanVerifyAcl(Dir)) and DirExists(Dir) then
+    Result := 'GeoDa cannot verify the permissions of the existing installation folder because it is not on a local NTFS volume (or is a network path). Choose a local NTFS folder.'
+  else if AclCheckInconclusive then
+    Result := 'GeoDa could not verify the permissions of this folder because the permission check could not run (Windows PowerShell may be blocked on this computer). Setup will not install until the folder can be verified. Choose a different folder or ask an administrator to allow the check.'
+  else
+    Result := 'GeoDa cannot install into this folder because it, or one of its parent folders, can be modified by other users. Choose a different folder, then run Setup again.';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Dir: String;
   SameDir: Boolean;
+  Ok, Unsafe, Reparse: Boolean;
 begin
   Result := '';
   Dir := ExpandConstant('{app}');
+  AclCheckInconclusive := False;
   SameDir := (PreviousInstallDir <> '') and
              (CompareText(NormalizeDir(Dir), NormalizeDir(PreviousInstallDir)) = 0);
 
@@ -622,12 +771,17 @@ begin
       // different, safe folder is still allowed.
       if SameDir then
       begin
-        Result := 'GeoDa cannot safely remove the previous installation folder because it, or one of its parent folders, can be modified by other users, or could not be verified. Run Setup again as an administrator, or remove that folder manually.';
+        if not CanVerifyAcl(PreviousInstallDir) then
+          Result := 'GeoDa cannot verify the previous installation folder because it is not on a local NTFS volume (or is a network path), so Setup will not remove it. Remove that folder manually, then run Setup again.'
+        else if AclCheckInconclusive then
+          Result := 'GeoDa could not verify the previous installation folder because the permission check could not run (Windows PowerShell may be blocked on this computer), so Setup will not remove it. Run Setup again as an administrator, allow the check, or remove that folder manually.'
+        else
+          Result := 'GeoDa cannot safely remove the previous installation folder because it, or one of its parent folders, can be modified by other users. Run Setup again as an administrator, or remove that folder manually.';
         Exit;
       end;
       if not ValidateDestination(Dir) then
       begin
-        Result := 'GeoDa cannot install into this folder because it, or one of its parent folders, can be modified by other users. Choose a different folder, then run Setup again.';
+        Result := DestinationErrorMessage(Dir);
         Exit;
       end;
       Log('Warning: the previous installation folder was left in place because it could not be verified: ' + PreviousInstallDir);
@@ -640,16 +794,53 @@ begin
         Result := 'GeoDa could not verify the previous installation folder immediately before removing it. Run Setup again.';
         Exit;
       end;
-      if not DelTree(PreviousInstallDir, True, True, True) then
+      if not DirExists(PreviousInstallDir) then
       begin
-        Result := 'GeoDa could not remove the previous installation folder. Make sure no GeoDa process is running, then run Setup again.';
-        Exit;
-      end;
-      Log('Removed the previous installation folder: ' + PreviousInstallDir);
-      if (not SameDir) and (not ValidateDestination(Dir)) then
+        // A stale registration: there is nothing left to remove.
+        Log('The previous installation folder no longer exists: ' + PreviousInstallDir);
+        if (not SameDir) and (not ValidateDestination(Dir)) then
+        begin
+          Result := DestinationErrorMessage(Dir);
+          Exit;
+        end;
+      end
+      else
       begin
-        Result := 'GeoDa cannot install into this folder because it, or one of its parent folders, can be modified by other users. Choose a different folder, then run Setup again.';
-        Exit;
+        // Reject a junction or symlink anywhere in the old tree before
+        // removing it, so the removal cannot be redirected outside the folder.
+        // This covers {app}\data and the other [Files] destinations.
+        Ok := ValidateTree(PreviousInstallDir, True, Unsafe, Reparse);
+        if (not Ok) or Reparse then
+        begin
+          if SameDir then
+          begin
+            if not Ok then
+              Result := 'GeoDa could not check the previous installation folder before removing it (the permission check could not run). Run Setup again as an administrator, or remove that folder manually.'
+            else
+              Result := 'GeoDa cannot safely remove the previous installation folder because it contains a link or junction. Remove that folder manually, then run Setup again.';
+            Exit;
+          end;
+          if not ValidateDestination(Dir) then
+          begin
+            Result := DestinationErrorMessage(Dir);
+            Exit;
+          end;
+          Log('Warning: the previous installation folder was left in place because it contains a link or junction, or could not be checked: ' + PreviousInstallDir);
+        end
+        else
+        begin
+          if not DelTree(PreviousInstallDir, True, True, True) then
+          begin
+            Result := 'GeoDa could not remove the previous installation folder. Make sure no GeoDa process is running, then run Setup again.';
+            Exit;
+          end;
+          Log('Removed the previous installation folder: ' + PreviousInstallDir);
+          if (not SameDir) and (not ValidateDestination(Dir)) then
+          begin
+            Result := DestinationErrorMessage(Dir);
+            Exit;
+          end;
+        end;
       end;
       // When SameDir is true the old tree is gone; Inno recreates the folder
       // with the ACL inherited from its validated parent.
@@ -659,7 +850,7 @@ begin
   begin
     if not ValidateDestination(Dir) then
     begin
-      Result := 'GeoDa cannot install into this folder because it, or one of its parent folders, can be modified by other users. Choose a different folder, then run Setup again.';
+      Result := DestinationErrorMessage(Dir);
       Exit;
     end;
   end;
