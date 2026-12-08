@@ -516,6 +516,13 @@ void RegressionDlg::EnableNativeModels(bool enable)
 	// anything, so they are greyed rather than left to mislead; when they come
 	// back, the dialog's own rules say which of them are usable
 	if (enable) {
+		// The engine's model is being let go, so its save state goes with it:
+		// Save to Table would otherwise stay enabled and OnCSaveRegressionClick
+		// would read the native result arrays, which a spreg run never fills.
+		if (m_has_spreg_result) {
+			m_has_spreg_result = false;
+			m_Run = false;
+		}
 		EnablingItems();
 		return;
 	}
@@ -2544,7 +2551,7 @@ void RegressionDlg::OnCSaveRegressionClick( wxCommandEvent& event )
 	data[1].field_default = pre + "RESIDU";
 	data[1].type = GdaConst::double_type;
 		
-	if (RegressModel > 1) {
+	if (with_prederr) {
 		data[2].d_val = &prederr;
         data[2].undefined = &save_undefs;
 		data[2].label = "Prediction Error";
