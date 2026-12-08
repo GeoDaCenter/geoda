@@ -324,8 +324,15 @@ end;
 // True when the local NTFS ACL check can run for Path.
 function CanVerifyAcl(Path: String): Boolean;
 begin
-  Result := (Path <> '') and (not IsUncPath(Path)) and
-            (not IsRemotePath(Path)) and IsNtfsPath(Path);
+  Result := False;
+  if Path = '' then
+    Exit;
+  // Short-circuit so a UNC path never reaches GetVolumeInformation.
+  if IsUncPath(Path) then
+    Exit;
+  if IsRemotePath(Path) then
+    Exit;
+  Result := IsNtfsPath(Path);
 end;
 
 // Runs the ACL/owner check for Path in PowerShell. Returns True when the check
