@@ -439,6 +439,11 @@ DIAGNOSTICS = [
     ("wald", "Wald test", "regimes", "chow", ""),
 ]
 
+# The tests whose presence makes spreg print its Spatial Durbin block.  With
+# SLX lags spreg does not compute them and omits the block, including its second
+# lm_lag line; the duplicate lm_lag above must not create the block on its own.
+DURBIN_DIAGNOSTICS = ("lm_wx", "rlm_wx", "rlm_durlag", "lm_spdurbin")
+
 
 def _py(value: Any) -> Any:
     """Convert numpy scalars/arrays to plain Python, recursively, JSON-safe."""
@@ -494,7 +499,14 @@ def collect_diagnostics(model_obj: Any) -> Tuple[List[Dict[str, Any]], List[str]
     """Probe the estimator for the diagnostics it produced."""
     out: List[Dict[str, Any]] = []
     warnings: List[str] = []
+    # spreg prints the Spatial Durbin block only when it computed the Durbin
+    # tests (slx_lags == 0).  With SLX lags it omits the block, so drop its
+    # duplicate lm_lag rather than emit an otherwise empty section.
+    has_durbin = any(getattr(model_obj, attr, None) is not None
+                     for attr in DURBIN_DIAGNOSTICS)
     for attr, label, group, kind, section in DIAGNOSTICS:
+        if section == "durbin" and not has_durbin:
+            continue
         if not hasattr(model_obj, attr):
             continue
         value = getattr(model_obj, attr, None)
@@ -659,11 +671,15 @@ def extract_coefficients(model_obj: Any, x_names: List[str], y_name: str,
             "estimate": betas, "std_err": [], "z": [], "p": []}, warnings
 
 
-def extract_fit(model_obj: Any) -> Dict[str, Any]:
+def extract_fit(model_obj: Any, family: str = "") -> Dict[str, Any]:
     fit: Dict[str, Any] = {}
     for attr, key in FIT_FIELDS:
-        if hasattr(model_obj, attr):
-            value = _scalar(getattr(model_obj, attr))
+        # ML estimators take their ML variance from sig2; for the spatial error
+        # model that is the filtered-residual variance, while sig2n is the
+        # unfiltered one.  OLS keeps sig2n, which is what its summary prints.
+        source = "sig2" if key == "sigma2_ml" and family == "ml_error" else attr
+        if hasattr(model_obj, source):
+            value = _scalar(getattr(model_obj, source))
             if value is not None:
                 fit[key] = value
     return fit
@@ -740,7 +756,7 @@ def extract_result(model_obj: Any, entry: Dict[str, Any], ctx: Dict[str, Any]) -
         },
         "coefficients": coefficients,
         "spatial_parameters": spatial,
-        "fit": extract_fit(model_obj),
+        "fit": extract_fit(model_obj, entry["family"]),
         "diagnostics": diagnostics,
         "warnings": warnings,
     }
