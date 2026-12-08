@@ -139,9 +139,6 @@ Root: "HKLM"; Subkey: "SOFTWARE\Wow6432Node\Microsoft\Internet Explorer\MAIN\Fea
 ;Root: "HKLM"; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers\"; ValueType: String; ValueName: "{app}\GeoDa.exe"; ValueData: "RUNASADMIN"; Flags: uninsdeletekeyifempty uninsdeletevalue; MinVersion: 0,6.1
 
 [Code]
-const
-  FILE_ATTRIBUTE_REPARSE_POINT = $400;
-
 // GetVolumeInformation and GetDriveType are not built-in support functions;
 // declare them so the installer can tell a local NTFS volume (where the ACL
 // check applies) from FAT, exFAT, a UNC share or a mapped network drive
