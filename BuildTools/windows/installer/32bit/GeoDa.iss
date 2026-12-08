@@ -1062,13 +1062,7 @@ begin
   // Run the redistributable from the elevated {tmp}, not from a destination
   // that may not have passed the local-NTFS ACL check.
   if VCRedistNeedsInstall then
-  begin
-    if not ExtractTemporaryFile('VC_redist.x86.exe') then
-    begin
-      Result := 'GeoDa could not extract the Visual C++ Redistributable installer. Run Setup again.';
-      Exit;
-    end;
-  end;
+    ExtractTemporaryFile('VC_redist.x86.exe');
 end;
 
 function GetUninstallParameters: string;

@@ -518,10 +518,7 @@ begin
   // Run the redistributable from the elevated {tmp}, not from a destination
   // that may still carry a legacy writable ACL.
   if VCRedistNeedsInstall then
-  begin
-    if not ExtractTemporaryFile('VC_redist.x64.exe') then
-      Result := 'GeoDa could not extract the Visual C++ Redistributable installer. Run Setup again.';
-  end;
+    ExtractTemporaryFile('VC_redist.x64.exe');
 end;
 
 function UninstallExistingGeoDa(ExePath: String): Boolean;
