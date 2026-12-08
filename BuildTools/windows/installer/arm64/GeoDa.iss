@@ -623,8 +623,8 @@ end;
 // True when Dir is a safe destination: its parents cannot be replaced, and an
 // existing tree contains no unsafe permissions, code files or reparse points.
 // A destination that does not exist yet is accepted when its nearest existing
-// ancestor is safe, or when the permissions cannot be checked at all (non-NTFS
-// or UNC), which keeps fresh installs working.
+// ancestor is safe; on FAT/exFAT, UNC or a mapped drive it is accepted without
+// the check (there is no local NTFS ACL to inspect).
 function ValidateDestination(Dir: String): Boolean;
 var
   Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
