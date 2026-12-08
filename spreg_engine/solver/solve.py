@@ -507,6 +507,19 @@ def run_job(jobdir: str, log: Log) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         if diagonal.shape[0] != data["n"] or not np.allclose(diagonal, 1.0):
             raise ProtocolError("HAC standard errors need kernel weights with ones "
                                 "along the diagonal (this matrix does not have them)")
+        # spreg's HAC check compares the diagonal with 1.0 exactly, while the
+        # tolerance above also accepts entries that only round to one.  Set an
+        # accepted diagonal to exactly one, so a matrix this protocol accepts
+        # always estimates.
+        if not np.array_equal(diagonal, np.ones_like(diagonal)):
+            # spreg reads both the sparse diagonal and the weight lists, so set
+            # the self-weights to one and let libpysal rebuild the matrix.
+            w = data["w"]
+            for i in w.id_order:
+                for k, j in enumerate(w.neighbors[i]):
+                    if j == i:
+                        w.weights[i][k] = 1.0
+            w._reset()
         kwargs["gwk"] = as_kernel(data["w"])
         data["w_for_model"] = None
     elif data["weights_kernel"]:
