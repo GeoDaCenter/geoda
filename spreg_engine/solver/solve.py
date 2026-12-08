@@ -422,14 +422,38 @@ def run_job(jobdir: str, log: Log) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     except ValueError as exc:
         raise ProtocolError(str(exc))
 
-    # slx_vars arrives as text from the dialog: "none", or the names of the
-    # covariates to lag.  spreg wants one boolean per covariate column.
+    # slx_vars arrives as text from the dialog.  The dialog sends the selected
+    # covariate columns by position ("cols:0,2"): a time-variant variable
+    # contributes separate columns with the same job name ("GDP" for both
+    # "GDP (2000)" and "GDP (2010)"), and a name may contain a comma, so names
+    # cannot identify a column.  "vars:" (a comma-separated list of names) is
+    # kept for API clients, as are the old "all"/"none" keywords.
     slx_vars = kwargs.get("slx_vars")
     if isinstance(slx_vars, str):
-        if slx_vars.startswith("vars:"):
-            # the dialog sends the chosen column names explicitly; nothing
-            # after the prefix means none of them.  A name is a name, so a
-            # covariate called "all" or "none" is never taken for a keyword.
+        chosen_positions: Optional[List[int]] = None
+        chosen: List[str] = []
+        if slx_vars.startswith("cols:"):
+            chosen_positions = []
+            for item in slx_vars[5:].split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                try:
+                    position = int(item)
+                except ValueError:
+                    raise ProtocolError("slx_vars column list is not a list of "
+                                        "integer positions: %r" % slx_vars)
+                if position < 0 or position >= len(data["x_names"]):
+                    raise ProtocolError(
+                        "slx_vars column position %d is out of range (the model "
+                        "has %d covariate(s))" % (position, len(data["x_names"])))
+                chosen_positions.append(position)
+            is_none = not chosen_positions
+            is_all = False
+        elif slx_vars.startswith("vars:"):
+            # the chosen column names explicitly; nothing after the prefix means
+            # none of them.  A name is a name, so a covariate called "all" or
+            # "none" is never taken for a keyword.
             chosen = [name.strip() for name in slx_vars[5:].split(",") if name.strip()]
             is_none = not chosen
             is_all = False
@@ -448,25 +472,36 @@ def run_job(jobdir: str, log: Log) -> Tuple[Dict[str, Any], Dict[str, Any]]:
             warnings.append("SLX variables: none selected, so no covariate is "
                             "lagged")
         elif not is_all:
-            # accept a name written in another case, but keep the real one
-            by_lower = {name.lower(): name for name in data["x_names"]}
-            chosen = [by_lower.get(name.lower(), name) for name in chosen]
-            unknown = [name for name in chosen if name not in data["x_names"]]
-            if unknown:
-                raise ProtocolError("slx_vars names variable(s) that are not "
-                                    "covariates: %s" % ", ".join(unknown))
             # spreg drops a covariate that is constant before it applies
-            # slx_vars, so the list has to be built over the columns that
+            # slx_vars, so the mask has to be built over the columns that
             # survive that drop, or spreg reports a length mismatch
             diffs = np.ptp(np.asarray(data["x"]), axis=0)
             keep = [bool(d > 0) for d in diffs]
-            dropped = [name for name, k in zip(data["x_names"], keep)
-                       if not k and name in chosen]
+            if chosen_positions is not None:
+                chosen_set = set(chosen_positions)
+                dropped = [data["x_names"][i] for i in sorted(chosen_set)
+                           if not keep[i]]
+                kwargs["slx_vars"] = [i in chosen_set
+                                      for i, k in enumerate(keep) if k]
+            else:
+                # an exact name match wins over the case-insensitive fallback,
+                # so covariates that differ only in case stay distinct
+                by_lower = {}
+                for name in data["x_names"]:
+                    by_lower.setdefault(name.lower(), name)
+                chosen = [name if name in data["x_names"]
+                          else by_lower.get(name.lower(), name) for name in chosen]
+                unknown = [name for name in chosen if name not in data["x_names"]]
+                if unknown:
+                    raise ProtocolError("slx_vars names variable(s) that are not "
+                                        "covariates: %s" % ", ".join(unknown))
+                dropped = [name for name, k in zip(data["x_names"], keep)
+                           if not k and name in chosen]
+                kept_names = [name for name, k in zip(data["x_names"], keep) if k]
+                kwargs["slx_vars"] = [name in chosen for name in kept_names]
             if dropped:
                 warnings.append("constant covariate(s) ignored for SLX: %s"
                                 % ", ".join(dropped))
-            kept_names = [name for name, k in zip(data["x_names"], keep) if k]
-            kwargs["slx_vars"] = [name in chosen for name in kept_names]
             if not kwargs.get("slx_lags"):
                 warnings.append("SLX variables were selected but 'SLX lags of X' "
                                 "is 0, so no lagged covariate was added")
@@ -497,6 +532,7 @@ def run_job(jobdir: str, log: Log) -> Tuple[Dict[str, Any], Dict[str, Any]]:
             "model %s needs a spatial weights matrix for the spatial dependence "
             "tests, Moran's I or SLX terms; send weights in the job, or turn "
             "those options off" % entry["id"])
+
     if entry["style"] in ("regimes", "endog_regimes_a", "endog_regimes_b"):
         # the solver owns the constant for regimes models
         kwargs["constant_regi"] = kwargs.get("constant_regi", "many") if data["constant"] else False

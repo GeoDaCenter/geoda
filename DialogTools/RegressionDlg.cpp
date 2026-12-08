@@ -719,19 +719,16 @@ std::map<wxString, wxString> RegressionDlg::ReadSpregOptions(bool& ok, wxString&
 			if (name == "slx_vars") {
 				wxArrayInt picked;
 				list->GetSelections(picked);
-				// An explicit list of column names, prefixed so that a
-				// covariate called "all" or "none" is never taken for a
-				// keyword; "vars:" with nothing after it means none are lagged.
-				value = "vars:";
+				// The selected covariates go out as their column positions:
+				// a time-variant variable has one column per time step but a
+				// single job name ("GDP" for both "GDP (2000)" and
+				// "GDP (2010)"), and a name may contain a comma, so names
+				// cannot identify a column.  "cols:" with nothing after it
+				// means none are lagged.
+				value = "cols:";
 				for (size_t j = 0; j < picked.GetCount(); ++j) {
 					if (j) value << ",";
-					// the list shows the variable's display name; the job names
-					// the column, and for a time-variant variable the two differ
-					// ("col (2000)" vs "col")
-					const wxString display = list->GetString(picked[j]);
-					std::map<wxString, wxString>::const_iterator nm =
-						name_to_nm.find(display);
-					value << (nm == name_to_nm.end() ? display : nm->second);
+					value << picked[j];
 				}
 			}
 		} else if (wxTextCtrl* text = wxDynamicCast(control, wxTextCtrl)) {
