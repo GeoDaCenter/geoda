@@ -60,7 +60,7 @@ Source: "..\..\..\CommonDistFiles\geoda_prefs.json"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\web_plugins\*"; DestDir: "{app}\web_plugins"; Flags: recursesubdirs
 Source: "..\..\..\CommonDistFiles\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
 
-Source: "VC_redist.x64.exe"; DestDir: "{app}"
+Source: "VC_redist.x64.exe"; DestDir: "{app}"; Flags: dontcopy
 Source: "..\..\temp\OpenCL\sdk\bin\x64\OpenCL.dll"; DestDir: "{app}"
 Source: "..\..\temp\wxWidgets\lib\vc_x64_dll\wxmsw314u_vc_custom.dll"; DestDir: "{app}"
 Source: "..\..\temp\wxWidgets\lib\vc_x64_dll\wxmsw314u_gl_vc_custom.dll"; DestDir: "{app}"
@@ -512,6 +512,18 @@ begin
   Result := UninstallParams;
 end;
 
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  // Run the redistributable from the elevated {tmp}, not from a destination
+  // that may still carry a legacy writable ACL.
+  if VCRedistNeedsInstall then
+  begin
+    if not ExtractTemporaryFile('VC_redist.x64.exe') then
+      Result := 'GeoDa could not extract the Visual C++ Redistributable installer. Run Setup again.';
+  end;
+end;
+
 function UninstallExistingGeoDa(ExePath: String): Boolean;
 var
   iResultCode: Integer;
@@ -669,4 +681,4 @@ end;
 Filename: "{userappdata}\GeoDa\lang\config.ini"; Section: "Translation"; Key: "Language"; String: {code:getLangCode|{userappdata}\GeoDa}
 
 [Run]
-Filename: {app}\VC_redist.x64.exe; StatusMsg: Installing Visual C++ Redistributable for Visual Studio 2019 (14.28.29913.0)...; Check: VCRedistNeedsInstall
+Filename: {tmp}\VC_redist.x64.exe; StatusMsg: Installing Visual C++ Redistributable for Visual Studio 2019 (14.28.29913.0)...; Check: VCRedistNeedsInstall
