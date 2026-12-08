@@ -111,6 +111,11 @@ Root: "HKLM"; Subkey: "SOFTWARE\Microsoft\Internet Explorer\MAIN\FeatureControl\
 ;Root: "HKLM"; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers\"; ValueType: String; ValueName: "{app}\GeoDa.exe"; ValueData: "RUNASADMIN"; Flags: uninsdeletekeyifempty uninsdeletevalue; MinVersion: 0,6.1
 
 [Code]
+var
+  PreviousInstallDir: String;
+  SkipOldUninstaller: Boolean;
+  AclCheckInconclusive: Boolean;
+
 // GetVolumeInformation and GetDriveType are not built-in support functions;
 // declare them so the installer can tell a local NTFS volume (where the ACL
 // check applies) from FAT, exFAT, a UNC share or a mapped network drive
@@ -124,11 +129,6 @@ function GetVolumeInformation(
 
 function GetDriveTypeW(lpRootPathName: string): DWORD;
   external 'GetDriveTypeW@kernel32.dll stdcall';
-
-var
-  PreviousInstallDir: String;
-  SkipOldUninstaller: Boolean;
-  AclCheckInconclusive: Boolean;
 
 function IsArm64: Boolean;
 begin
