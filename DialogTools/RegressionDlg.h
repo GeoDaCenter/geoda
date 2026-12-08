@@ -169,6 +169,9 @@ public:
 	/// wraps the status line to the room left beside the Install button
 	void WrapSpregStatus();
 	void FillSpregModels(const wxString& engine_dir);
+	/** Let go of the engine's model: its choice, the state Run reads and the
+	    controls that exist only for a chosen model move together. */
+	void ResetSpregModel();
 	void EnableNativeModels(bool enable);
 	void OnSpregModelSelected(wxCommandEvent& event);
 	bool RunSpregModel(wxCommandEvent& event);

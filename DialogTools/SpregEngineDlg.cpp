@@ -165,16 +165,29 @@ void SpregEngineDlg::UpdateState()
 		// a newer GeoDa may ship a newer engine than the one already on disk;
 		// say so rather than leaving it in use until someone thinks to reinstall
 		const bool outdated = IsOlderVersion(status.version, manifest.spreg);
-		if (outdated) {
+		const Artifact* artifact = manifest.ForThisPlatform();
+		if (outdated && artifact) {
 			status_text_->SetLabel(wxString::Format(
 				_("spreg %s is installed, but this GeoDa ships %s.  "
 				  "Update the engine to use the newer one:\n%s"),
 				status.version, manifest.spreg, status.dir));
 			install_button_->SetLabel(_("&Update Engine"));
+			install_button_->Enable(true);
+		} else if (outdated) {
+			// The newer version has no artifact for this platform yet, so the
+			// installed engine is the best there is; do not offer a download
+			// that OnInstall would only refuse.
+			status_text_->SetLabel(wxString::Format(
+				_("spreg %s is installed, but this GeoDa ships %s, and no engine "
+				  "for %s has been published yet:\n%s"),
+				status.version, manifest.spreg, PlatformKey(), status.dir));
+			install_button_->SetLabel(_("&Update Engine"));
+			install_button_->Enable(false);
 		} else {
 			status_text_->SetLabel(wxString::Format(_("spreg %s is installed:\n%s"),
 													status.version, status.dir));
 			install_button_->SetLabel(_("&Reinstall Engine"));
+			install_button_->Enable(true);
 		}
 	} else {
 		const Artifact* artifact = manifest.ForThisPlatform();
