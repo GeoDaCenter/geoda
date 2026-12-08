@@ -314,16 +314,14 @@ end;
 // new destination.
 function IsTrustedAncestorDir(Dir: String): Boolean;
 var
-  N, SystemRoot: String;
+  N: String;
 begin
   N := NormalizeDir(Dir);
-  SystemRoot := NormalizeDir(ExtractFileDrive(ExpandConstant('{win}')) + '\');
   Result := (N <> '') and
             ((CompareText(N, NormalizeDir(ExpandConstant('{pf}'))) = 0) or
              (CompareText(N, NormalizeDir(ExpandConstant('{win}'))) = 0) or
              (CompareText(N, 'C:\Program Files') = 0) or
-             (CompareText(N, 'C:\Program Files (x86)') = 0) or
-             (CompareText(N, SystemRoot) = 0));
+             (CompareText(N, 'C:\Program Files (x86)') = 0));
 end;
 
 // True when Dir does not exist and its nearest existing ancestor is a trusted
