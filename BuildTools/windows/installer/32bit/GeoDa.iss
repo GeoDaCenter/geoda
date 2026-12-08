@@ -254,11 +254,6 @@ begin
     Exit;
   DefaultDir := ExpandConstant('{pf}\GeoDa Software');
   if CompareText(NormalizeDir(Candidate), NormalizeDir(DefaultDir)) = 0 then
-  begin
-    Result := Candidate;
-    Exit;
-  end;
-  if FileExists(JoinDir(Candidate, 'GeoDa.exe')) then
     Result := Candidate;
 end;
 
@@ -505,6 +500,11 @@ begin
     Log('The registered uninstaller log does not exist: ' + DataPath);
     Exit;
   end;
+  if not CanVerifyAcl(ExePath) then
+  begin
+    Log('The registered uninstaller is not on a local NTFS volume: ' + ExePath);
+    Exit;
+  end;
   Ok := CheckAcl(ExePath, True, Unsafe, Reparse, AncestorsUnsafe);
   if not Ok then
     Exit;
@@ -536,7 +536,7 @@ begin
     '$ErrorActionPreference = ''Stop''' + #13#10 +
     '$Trusted = @(''S-1-5-18'', ''S-1-5-32-544'', ''S-1-3-0'', ''S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'')' + #13#10 +
     '$Unsafe = [int][System.Security.AccessControl.FileSystemRights]::Write -bor [int][System.Security.AccessControl.FileSystemRights]::Delete -bor [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership -bor 268435456 -bor 1073741824' + #13#10 +
-    '$CodeExt = @(''.exe'', ''.dll'', ''.py'', ''.js'', ''.mjs'', ''.json'', ''.cl'', ''.bat'', ''.cmd'', ''.ps1'', ''.msi'', ''.vbs'', ''.wsf'', ''.hta'', ''.html'', ''.htm'', ''.svg'', ''.wasm'')' + #13#10 +
+    '$CodeExt = @(''.exe'', ''.dll'', ''.py'', ''.js'', ''.mjs'', ''.json'', ''.cl'', ''.bat'', ''.cmd'', ''.ps1'', ''.msi'', ''.vbs'', ''.wsf'', ''.hta'', ''.html'', ''.htm'', ''.svg'', ''.wasm'', ''.pyd'', ''.pyc'', ''.pyo'', ''.pyw'')' + #13#10 +
     '$Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value' + #13#10 +
     '$Bad = 0' + #13#10 +
     '$Stack = New-Object System.Collections.Stack' + #13#10 +
@@ -628,6 +628,12 @@ function ValidateAncestors(Path: String): Boolean;
 var
   Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
 begin
+  if not CanVerifyAcl(Path) then
+  begin
+    Log('The previous installation folder is not on a local NTFS volume: ' + Path);
+    Result := False;
+    Exit;
+  end;
   Ok := CheckAcl(Path, True, Unsafe, Reparse, AncestorsUnsafe);
   Result := Ok and (not Reparse) and (not AncestorsUnsafe);
   if not Result then
@@ -778,6 +784,13 @@ begin
       if not ValidateAncestors(PreviousInstallDir) then
       begin
         Result := 'GeoDa could not verify the previous installation folder immediately before removing it. Run Setup again.';
+        Exit;
+      end;
+      // Validate a different destination before the old installation is
+      // removed; the post-removal validation below remains as a recheck.
+      if (not SameDir) and (not ValidateDestination(Dir)) then
+      begin
+        Result := DestinationErrorMessage(Dir);
         Exit;
       end;
       if not DirExists(PreviousInstallDir) then
@@ -1025,6 +1038,20 @@ begin
     else
       Log('Warning: the installed uninstaller did not pass the permission check; future upgrades will install over this version instead of running its uninstaller.');
   end;
+end;
+
+// Do not leave the secure-install marker behind after an uninstall: a later
+// legacy install at the same path must not inherit this folder's trust.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  SecureDir: String;
+begin
+  if CurUninstallStep = usPostUninstall then
+    if RegQueryStringValue(HKLM, 'Software\GeoDaCenter\GeoDa',
+                           'SecureAppDir', SecureDir) and
+       (CompareText(NormalizeDir(SecureDir),
+                    NormalizeDir(ExpandConstant('{app}'))) = 0) then
+      RegDeleteValue(HKLM, 'Software\GeoDaCenter\GeoDa', 'SecureAppDir');
 end;
 
 var
