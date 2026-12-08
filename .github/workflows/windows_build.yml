@@ -343,6 +343,33 @@ jobs:
             Remove-Item -Path "$env:GDA_PATH\arm64-windows" -Recurse -Force
           }
 
+      # zlib 1.4 (the vcpkg baseline shipped with the current runner image)
+      # renamed its MSVC import library from z.lib to libz.lib, while the ARM64
+      # configuration in GeoDa.vs2022.vcxproj still links z.lib. Provide that
+      # name from whichever import library the installed zlib produced. This
+      # runs on dependency cache hits too, because the cache key does not
+      # include the zlib version.
+      - if: ${{ env.platform == 'arm64' }}
+        name: Normalize the ARM64 zlib import library name
+        shell: pwsh
+        run: |
+          $libDir = Join-Path $env:GITHUB_WORKSPACE 'BuildTools\windows\libraries\lib'
+          $target = Join-Path $libDir 'z.lib'
+          if (-not (Test-Path -LiteralPath $target)) {
+            foreach ($name in @('libz.lib', 'zlib.lib')) {
+              $source = Join-Path $libDir $name
+              if (Test-Path -LiteralPath $source) {
+                Copy-Item -LiteralPath $source -Destination $target
+                break
+              }
+            }
+          }
+          if (-not (Test-Path -LiteralPath $target)) {
+            Write-Error "No zlib import library found in $libDir (tried z.lib, libz.lib, zlib.lib)"
+            exit 1
+          }
+          Get-Item -LiteralPath $target | Select-Object FullName, Length
+
       # Build GeoDa
       - name: Build GeoDa
         shell: pwsh
