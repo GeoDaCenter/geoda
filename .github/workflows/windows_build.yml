@@ -168,7 +168,10 @@ jobs:
       - name: Install innosetup
         uses: crazy-max/ghaction-chocolatey@v3
         with:
-          args: install innosetup --no-progress
+          # Pin the compiler: RedirectionGuard (used by all installers) needs
+          # Inno Setup 6.7.0+, and the recursive-removal design depends on
+          # DelTree not descending into reparse points.
+          args: install innosetup --version=6.7.1 --allow-downgrade --no-progress
 
       # Create Deps
       - if: steps.cache.outputs.cache-hit != 'true'

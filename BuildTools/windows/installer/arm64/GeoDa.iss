@@ -29,6 +29,8 @@ ArchitecturesInstallIn64BitMode=arm64
 
 ChangesAssociations=yes
 UninstallLogMode=new
+; Guarantee the path-redirection mitigation the recursive-removal design relies on.
+RedirectionGuard=yes
 
 ShowLanguageDialog=yes
 
@@ -59,7 +61,7 @@ Source: "..\..\..\CommonDistFiles\geoda_prefs.json"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\web_plugins\*"; DestDir: "{app}\web_plugins"; Flags: recursesubdirs
 Source: "..\..\libraries\share\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
 
-Source: "VC_redist.arm64.exe"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "VC_redist.arm64.exe"; DestDir: "{app}"; Flags: dontcopy
 Source: "..\..\libraries\bin\*.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
 Source: "..\..\temp\wxWidgets\lib\vc_arm64_dll\wxmsw314u_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
 Source: "..\..\temp\wxWidgets\lib\vc_arm64_dll\wxmsw314u_gl_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
@@ -70,14 +72,6 @@ Source: "..\..\..\..\spreg_engine\solver\*"; DestDir: "{app}\spreg_engine\solver
 Source: "..\..\libraries\share\gdal\*"; DestDir: "{app}\data"; Flags: recursesubdirs
 
 ;Source: "Readme.txt"; DestDir: "{app}"; Flags: isreadme
-
-[InstallDelete]
-; Delete the previous application tree before copying so a DLL planted on
-; GeoDa's search path or an extra spreg_engine module cannot survive an
-; install-over. GeoDa keeps user state in %APPDATA%\GeoDa, so {app} holds no
-; user data. The Check limits the deletion to the previous GeoDa folder or a
-; folder that actually contains GeoDa.exe.
-Type: filesandordirs; Name: "{app}\*"; Check: ShouldCleanOldInstall
 
 [Icons]
 Name: "{group}\GeoDa"; Filename: "{app}\GeoDa.exe"
@@ -113,6 +107,7 @@ Root: "HKLM"; Subkey: "SOFTWARE\Microsoft\Internet Explorer\MAIN\FeatureControl\
 [Code]
 var
   PreviousInstallDir: String;
+  PreviousUninstaller: String;
   SkipOldUninstaller: Boolean;
   AclCheckInconclusive: Boolean;
 
@@ -217,6 +212,105 @@ begin
             (CompareText(ExtractFileExt(Name), '.exe') = 0);
 end;
 
+// True when Dir is a drive root (C:\ or a UNC share root).
+function IsDriveRootDir(Dir: String): Boolean;
+var
+  Root: String;
+begin
+  Root := ExtractFileDrive(Dir);
+  Result := (Root <> '') and
+            (CompareText(NormalizeDir(Dir), NormalizeDir(Root + '\')) = 0);
+end;
+
+// True for a drive root, {pf}/{win} themselves, the Program Files folders and
+// anything under the Windows folder. Such a path is never removed recursively.
+function IsProtectedSystemDir(Dir: String): Boolean;
+var
+  N, W: String;
+begin
+  N := NormalizeDir(Dir);
+  W := NormalizeDir(ExpandConstant('{win}'));
+  Result := (N = '') or IsDriveRootDir(Dir) or
+            (CompareText(N, NormalizeDir(ExpandConstant('{pf}'))) = 0) or
+            (CompareText(N, W) = 0) or
+            (CompareText(N, 'C:\Program Files') = 0) or
+            (CompareText(N, 'C:\Program Files (x86)') = 0) or
+            (CompareText(Copy(N, 1, Length(W) + 1), W + '\') = 0);
+end;
+
+// True when Dir is provably GeoDa's own installation tree: the registered Inno
+// uninstaller and its log live in Dir, GeoDa.exe is there, and Dir is not a
+// drive root or a protected system directory.
+function IsProvenGeoDaTree(Dir, ExePath: String): Boolean;
+var
+  DataPath: String;
+begin
+  Result := False;
+  if (Dir = '') or (ExePath = '') then
+    Exit;
+  if IsProtectedSystemDir(Dir) then
+  begin
+    Log('Refusing to treat a protected system directory as a GeoDa install tree: ' + Dir);
+    Exit;
+  end;
+  if not IsInnoUninstallerName(ExtractFileName(ExePath)) then
+    Exit;
+  if CompareText(NormalizeDir(GetParentDir(ExePath)), NormalizeDir(Dir)) <> 0 then
+    Exit;
+  if not FileExists(ExePath) then
+  begin
+    Log('The registered uninstaller does not exist: ' + ExePath);
+    Exit;
+  end;
+  DataPath := ChangeFileExt(ExePath, '.dat');
+  if not FileExists(DataPath) then
+  begin
+    Log('The registered uninstaller log does not exist: ' + DataPath);
+    Exit;
+  end;
+  if not FileExists(JoinDir(Dir, 'GeoDa.exe')) then
+  begin
+    Log('The folder does not contain GeoDa.exe: ' + Dir);
+    Exit;
+  end;
+  Result := True;
+end;
+
+// True when the recorded previous install folder can be removed recursively.
+function PreviousInstallIsGeoDaTree: Boolean;
+begin
+  Result := IsProvenGeoDaTree(PreviousInstallDir, PreviousUninstaller);
+end;
+
+// True for system folders that are safe as the nearest existing ancestor of a
+// new destination.
+function IsTrustedAncestorDir(Dir: String): Boolean;
+var
+  N, SystemRoot: String;
+begin
+  N := NormalizeDir(Dir);
+  SystemRoot := NormalizeDir(ExtractFileDrive(ExpandConstant('{win}')) + '\');
+  Result := (N <> '') and
+            ((CompareText(N, NormalizeDir(ExpandConstant('{pf}'))) = 0) or
+             (CompareText(N, NormalizeDir(ExpandConstant('{win}'))) = 0) or
+             (CompareText(N, 'C:\Program Files') = 0) or
+             (CompareText(N, 'C:\Program Files (x86)') = 0) or
+             (CompareText(N, SystemRoot) = 0));
+end;
+
+// True when Dir does not exist and its nearest existing ancestor is a trusted
+// system folder. A fresh default {pf}\GeoDa Software install then needs no
+// PowerShell-based ACL check.
+function NearestExistingAncestorIsTrusted(Dir: String): Boolean;
+var
+  Cur: String;
+begin
+  Cur := NormalizeDir(Dir);
+  while (Cur <> '') and (not DirExists(Cur)) do
+    Cur := GetParentDir(Cur);
+  Result := (Cur <> '') and IsTrustedAncestorDir(Cur);
+end;
+
 // Returns the previous installation folder. HKLM is authoritative. An HKCU
 // registration is only used to locate a folder for cleanup, never to decide
 // what may run elevated, and it must look like a GeoDa uninstaller pointing at
@@ -226,9 +320,20 @@ function GetExistingInstallDir: String;
 var
   Candidate, DefaultDir, ExePath: String;
 begin
-  Result := GetParentDir(GetExistingUninstaller);
-  if Result <> '' then
+  Result := '';
+  PreviousUninstaller := '';
+  // HKLM is authoritative.
+  ExePath := GetExistingUninstaller;
+  if ExePath <> '' then
+  begin
+    PreviousUninstaller := ExePath;
+    Result := GetParentDir(ExePath);
     Exit;
+  end;
+  // A per-user registration is only used to locate a folder for cleanup. It
+  // must be a real Inno uninstaller that exists, in the standard Program Files
+  // folder, and that folder must contain GeoDa.exe before it may authorize a
+  // deletion. It is never used to decide what runs elevated.
   ExePath := GetUserUninstallString('GeoDa_is1');
   if ExePath = '' then
     ExePath := GetUserUninstallString('GeoDa_is2');
@@ -239,12 +344,27 @@ begin
     Log('Ignoring the per-user uninstall entry: it is not an Inno Setup uninstaller (' + ExePath + ').');
     Exit;
   end;
+  if not FileExists(ExePath) then
+  begin
+    Log('Ignoring the per-user uninstall entry: the uninstaller does not exist (' + ExePath + ').');
+    Exit;
+  end;
   Candidate := GetParentDir(ExePath);
   if Candidate = '' then
     Exit;
   DefaultDir := ExpandConstant('{pf}\GeoDa Software');
-  if CompareText(NormalizeDir(Candidate), NormalizeDir(DefaultDir)) = 0 then
-    Result := Candidate;
+  if CompareText(NormalizeDir(Candidate), NormalizeDir(DefaultDir)) <> 0 then
+  begin
+    Log('Ignoring the per-user uninstall entry outside the standard installation folder (' + Candidate + ').');
+    Exit;
+  end;
+  if not FileExists(JoinDir(Candidate, 'GeoDa.exe')) then
+  begin
+    Log('Ignoring the per-user uninstall entry: ' + Candidate + ' does not contain GeoDa.exe.');
+    Exit;
+  end;
+  PreviousUninstaller := ExePath;
+  Result := Candidate;
 end;
 
 // True when Dir is the folder recorded by a successful install of a fixed
@@ -563,6 +683,7 @@ begin
     'exit 0';
   if not SaveStringToFile(ScriptFile, Script, False) then
   begin
+    AclCheckInconclusive := True;
     Log('Could not write the tree check script; assuming the tree is not trustworthy.');
     Exit;
   end;
@@ -592,10 +713,16 @@ begin
       Reparse := True;
     end
     else
+    begin
+      AclCheckInconclusive := True;
       Log('Tree check on ' + Dir + ' returned exit code ' + IntToStr(ResultCode) + '; assuming it is not trustworthy.');
+    end;
   end
   else
+  begin
+    AclCheckInconclusive := True;
     Log('Could not run PowerShell to check the tree at ' + Dir + '; assuming it is not trustworthy.');
+  end;
   DeleteFile(ScriptFile);
 end;
 
@@ -657,6 +784,18 @@ begin
       Log('Cannot verify the permissions of the existing destination ' + Dir + ' (not local NTFS or a network path).');
     Exit;
   end;
+  // A new destination under a trusted system folder inherits that folder's
+  // ACL, so a fresh default install must not need PowerShell. Keep the check
+  // for existing trees and for new destinations under untrusted ancestors.
+  if not DirExists(Dir) then
+  begin
+    if NearestExistingAncestorIsTrusted(Dir) then
+    begin
+      Log('Skipping the ACL check for the new destination under a trusted system folder: ' + Dir);
+      Result := True;
+      Exit;
+    end;
+  end;
   Ok := CheckAcl(Dir, True, Unsafe, Reparse, AncestorsUnsafe);
   if not Ok then
   begin
@@ -709,16 +848,17 @@ begin
   end;
 end;
 
-// Used by [InstallDelete]: only clean the previous GeoDa folder (or a tree
-// that really contains GeoDa.exe), never an arbitrary folder the user chose.
+// True only for the recorded previous GeoDa installation folder, and only
+// while it still carries the GeoDa install identity. Never true for a folder
+// the user merely chose, even if it contains a portable GeoDa.exe.
 function ShouldCleanOldInstall: Boolean;
 var
   Dir: String;
 begin
   Dir := ExpandConstant('{app}');
-  Result := FileExists(JoinDir(Dir, 'GeoDa.exe')) or
-            ((PreviousInstallDir <> '') and
-             (CompareText(NormalizeDir(Dir), NormalizeDir(PreviousInstallDir)) = 0));
+  Result := (PreviousInstallDir <> '') and
+            (CompareText(NormalizeDir(Dir), NormalizeDir(PreviousInstallDir)) = 0) and
+            PreviousInstallIsGeoDaTree;
 end;
 
 // User-facing reason a destination was rejected, based on why the check
@@ -728,7 +868,7 @@ begin
   if (not CanVerifyAcl(Dir)) and DirExists(Dir) then
     Result := 'GeoDa cannot verify the permissions of the existing installation folder because it is not on a local NTFS volume (or is a network path). Choose a local NTFS folder.'
   else if AclCheckInconclusive then
-    Result := 'GeoDa could not verify the permissions of this folder because the permission check could not run (Windows PowerShell may be blocked on this computer). Setup will not install until the folder can be verified. Choose a different folder or ask an administrator to allow the check.'
+    Result := 'GeoDa could not verify the permissions of this folder because the permission check could not run (Windows PowerShell may be blocked on this computer). Setup will not install until the check can run; ask an administrator to allow Windows PowerShell for this installer, then run Setup again.'
   else
     Result := 'GeoDa cannot install into this folder because it, or one of its parent folders, can be modified by other users. Choose a different folder, then run Setup again.';
 end;
@@ -747,18 +887,14 @@ begin
 
   if SkipOldUninstaller and (PreviousInstallDir <> '') then
   begin
-    if not ValidateAncestors(PreviousInstallDir) then
+    // Never recursively delete a folder unless it is provably GeoDa's own
+    // tree: registered uninstaller, its log and GeoDa.exe in that folder, and
+    // the folder is not a drive root or a protected system directory.
+    if not PreviousInstallIsGeoDaTree then
     begin
-      // Do not touch a folder that cannot be verified. Installing to a
-      // different, safe folder is still allowed.
       if SameDir then
       begin
-        if not CanVerifyAcl(PreviousInstallDir) then
-          Result := 'GeoDa cannot verify the previous installation folder because it is not on a local NTFS volume (or is a network path), so Setup will not remove it. Remove that folder manually, then run Setup again.'
-        else if AclCheckInconclusive then
-          Result := 'GeoDa could not verify the previous installation folder because the permission check could not run (Windows PowerShell may be blocked on this computer), so Setup will not remove it. Run Setup again as an administrator, allow the check, or remove that folder manually.'
-        else
-          Result := 'GeoDa cannot safely remove the previous installation folder because it, or one of its parent folders, can be modified by other users. Run Setup again as an administrator, or remove that folder manually.';
+        Result := 'GeoDa cannot upgrade this folder because it is not a recognized GeoDa installation (the registered uninstaller, its log or GeoDa.exe is missing, or the folder is a protected system folder). Setup will not delete it. Remove that folder manually, then run Setup again.';
         Exit;
       end;
       if not ValidateDestination(Dir) then
@@ -766,65 +902,112 @@ begin
         Result := DestinationErrorMessage(Dir);
         Exit;
       end;
-      Log('Warning: the previous installation folder was left in place because it could not be verified: ' + PreviousInstallDir);
+      Log('Warning: the previous installation folder was left in place because it is not a recognized GeoDa installation: ' + PreviousInstallDir);
+    end
+    else if not CanVerifyAcl(PreviousInstallDir) then
+    begin
+      // No local NTFS ACLs on this volume (FAT/exFAT/UNC/mapped). The recorded
+      // path plus the proven GeoDa tree are the available checks; remove it so
+      // the next run can upgrade in place too.
+      if not SameDir then
+      begin
+        if not ValidateDestination(Dir) then
+        begin
+          Result := DestinationErrorMessage(Dir);
+          Exit;
+        end;
+      end;
+      if DirExists(PreviousInstallDir) then
+      begin
+        if not DelTree(PreviousInstallDir, True, True, True) then
+        begin
+          Result := 'GeoDa could not remove the previous installation folder. Make sure no GeoDa process is running, then run Setup again.';
+          Exit;
+        end;
+        Log('Removed the previous installation folder: ' + PreviousInstallDir);
+      end
+      else
+        Log('The previous installation folder no longer exists: ' + PreviousInstallDir);
+      if not SameDir then
+      begin
+        if not ValidateDestination(Dir) then
+        begin
+          Result := DestinationErrorMessage(Dir);
+          Exit;
+        end;
+      end;
     end
     else
     begin
       // Re-check immediately before the destructive step.
       if not ValidateAncestors(PreviousInstallDir) then
       begin
-        Result := 'GeoDa could not verify the previous installation folder immediately before removing it. Run Setup again.';
-        Exit;
-      end;
-      // Validate a different destination before the old installation is
-      // removed; the post-removal validation below remains as a recheck.
-      if (not SameDir) and (not ValidateDestination(Dir)) then
-      begin
-        Result := DestinationErrorMessage(Dir);
-        Exit;
-      end;
-      if not DirExists(PreviousInstallDir) then
-      begin
-        // A stale registration: there is nothing left to remove.
-        Log('The previous installation folder no longer exists: ' + PreviousInstallDir);
-        if (not SameDir) and (not ValidateDestination(Dir)) then
+        // Do not touch a folder that cannot be verified. Installing to a
+        // different, safe folder is still allowed.
+        if SameDir then
+        begin
+          if AclCheckInconclusive then
+            Result := 'GeoDa could not verify the previous installation folder because the permission check could not run (Windows PowerShell may be blocked on this computer), so Setup will not remove it. Run Setup again as an administrator, allow the check, or remove that folder manually.'
+          else
+            Result := 'GeoDa cannot safely remove the previous installation folder because it, or one of its parent folders, can be modified by other users. Run Setup again as an administrator, or remove that folder manually.';
+          Exit;
+        end;
+        if not ValidateDestination(Dir) then
         begin
           Result := DestinationErrorMessage(Dir);
           Exit;
         end;
+        Log('Warning: the previous installation folder was left in place because it could not be verified: ' + PreviousInstallDir);
       end
       else
       begin
-        // Reject a junction or symlink anywhere in the old tree before
-        // removing it, so the removal cannot be redirected outside the folder.
-        // This covers {app}\data and the other [Files] destinations.
-        Ok := ValidateTree(PreviousInstallDir, True, Unsafe, Reparse);
-        if (not Ok) or Reparse then
+        // Validate a different destination before the old installation is
+        // removed; the post-removal validation below remains as a recheck.
+        if not SameDir then
         begin
-          if SameDir then
-          begin
-            if not Ok then
-              Result := 'GeoDa could not check the previous installation folder before removing it (the permission check could not run). Run Setup again as an administrator, or remove that folder manually.'
-            else
-              Result := 'GeoDa cannot safely remove the previous installation folder because it contains a link or junction. Remove that folder manually, then run Setup again.';
-            Exit;
-          end;
           if not ValidateDestination(Dir) then
           begin
             Result := DestinationErrorMessage(Dir);
             Exit;
           end;
-          Log('Warning: the previous installation folder was left in place because it contains a link or junction, or could not be checked: ' + PreviousInstallDir);
-        end
+        end;
+        if not DirExists(PreviousInstallDir) then
+          Log('The previous installation folder no longer exists: ' + PreviousInstallDir)
         else
         begin
-          if not DelTree(PreviousInstallDir, True, True, True) then
+          // Reject a junction or symlink anywhere in the old tree before
+          // removing it, so the removal cannot be redirected outside it.
+          Ok := ValidateTree(PreviousInstallDir, True, Unsafe, Reparse);
+          if (not Ok) or Reparse then
           begin
-            Result := 'GeoDa could not remove the previous installation folder. Make sure no GeoDa process is running, then run Setup again.';
-            Exit;
+            if SameDir then
+            begin
+              if not Ok then
+                Result := 'GeoDa could not check the previous installation folder before removing it (the permission check could not run). Run Setup again as an administrator, or remove that folder manually.'
+              else
+                Result := 'GeoDa cannot safely remove the previous installation folder because it contains a link or junction. Remove that folder manually, then run Setup again.';
+              Exit;
+            end;
+            if not ValidateDestination(Dir) then
+            begin
+              Result := DestinationErrorMessage(Dir);
+              Exit;
+            end;
+            Log('Warning: the previous installation folder was left in place because it contains a link or junction, or could not be checked: ' + PreviousInstallDir);
+          end
+          else
+          begin
+            if not DelTree(PreviousInstallDir, True, True, True) then
+            begin
+              Result := 'GeoDa could not remove the previous installation folder. Make sure no GeoDa process is running, then run Setup again.';
+              Exit;
+            end;
+            Log('Removed the previous installation folder: ' + PreviousInstallDir);
           end;
-          Log('Removed the previous installation folder: ' + PreviousInstallDir);
-          if (not SameDir) and (not ValidateDestination(Dir)) then
+        end;
+        if not SameDir then
+        begin
+          if not ValidateDestination(Dir) then
           begin
             Result := DestinationErrorMessage(Dir);
             Exit;
@@ -840,6 +1023,33 @@ begin
     if not ValidateDestination(Dir) then
     begin
       Result := DestinationErrorMessage(Dir);
+      Exit;
+    end;
+  end;
+
+  // Inno ignores the result of [InstallDelete], so remove the previous
+  // application files here and check the result. Only the recorded previous
+  // GeoDa folder is cleaned; never a folder the user merely chose.
+  if ShouldCleanOldInstall then
+  begin
+    if DirExists(Dir) then
+    begin
+      if not DelTree(Dir, True, True, True) then
+      begin
+        Result := 'GeoDa could not remove the files of the previous installation. Make sure no GeoDa process is running, then run Setup again.';
+        Exit;
+      end;
+      Log('Removed the previous installation files from: ' + Dir);
+    end;
+  end;
+
+  // Run the redistributable from the elevated {tmp}, not from a destination
+  // that may not have passed the local-NTFS ACL check.
+  if VCRedistNeedsInstall then
+  begin
+    if not ExtractTemporaryFile('VC_redist.arm64.exe') then
+    begin
+      Result := 'GeoDa could not extract the Visual C++ Redistributable installer. Run Setup again.';
       Exit;
     end;
   end;
@@ -928,7 +1138,14 @@ begin
   if IsGeoDaInstalled then
   begin
     ExePath := FindTrustedUninstaller;
-    if ExePath = '' then
+    if ExePath <> '' then
+    begin
+      // Use the folder of the uninstaller that will actually run, so a
+      // GeoDa_is1 registration cannot make us delete the GeoDa_is2 folder.
+      PreviousInstallDir := GetParentDir(ExePath);
+      PreviousUninstaller := ExePath;
+    end
+    else
     begin
       SkipOldUninstaller := True;
       // Persistently forget the marker, so a cancelled run cannot make the
@@ -1118,5 +1335,5 @@ end;
 Filename: "{app}\lang\config.ini"; Section: "Translation"; Key: "Language"; String: {code:getLangCode|{app}}
 
 [Run]
-Filename: {app}\VC_redist.arm64.exe; StatusMsg: Installing Visual C++ Redistributable for Visual Studio 2019 (14.28.29913.0)...; Check: VCRedistNeedsInstall
+Filename: {tmp}\VC_redist.arm64.exe; StatusMsg: Installing Visual C++ Redistributable for Visual Studio 2019 (14.28.29913.0)...; Check: VCRedistNeedsInstall
 

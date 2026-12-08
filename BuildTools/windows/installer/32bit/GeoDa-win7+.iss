@@ -19,6 +19,8 @@ OutputBaseFilename=GeoDa_1.22.2_win7+x86_Setup
 ;OutputDir=userdocs:Inno Setup Examples Output
 
 ChangesAssociations=yes
+; Guarantee the path-redirection mitigation the recursive-removal design relies on.
+RedirectionGuard=yes
 
 ShowLanguageDialog=yes
 
@@ -30,7 +32,6 @@ Name: "portuguese"; MessagesFile: "compiler:Languages\Portuguese.isl"
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 
 [dirs]
-Name: "{app}"; Check: InitializeSetup
 Name: "{userappdata}\GeoDa\basemap_cache";  Permissions: users-modify
 Name: "{userappdata}\GeoDa\lang";  Permissions: users-modify
 
@@ -115,41 +116,326 @@ Root: "HKLM"; Subkey: "SOFTWARE\Microsoft\Internet Explorer\MAIN\FeatureControl\
 ;Root: "HKLM"; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers\"; ValueType: String; ValueName: "{app}\GeoDa.exe"; ValueData: "RUNASADMIN"; Flags: uninsdeletekeyifempty uninsdeletevalue; MinVersion: 0,6.1
 
 [Code]
+var
+  AclCheckInconclusive: Boolean;
+
 function VCRedistNeedsInstall: Boolean;
 begin
   Result := not RegKeyExists(HKLM,'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X86');
 end;
 
-function GetUninstallString: string;
-var
-  sUnInstPath: string;
-  sUnInstallString: String;
+function GetVolumeInformation(
+  lpRootPathName: string; lpVolumeNameBuffer: string; nVolumeNameSize: DWORD;
+  var lpVolumeSerialNumber: DWORD; var lpMaximumComponentLength: DWORD;
+  var lpFileSystemFlags: DWORD; lpFileSystemNameBuffer: string;
+  nFileSystemNameSize: DWORD): BOOL;
+  external 'GetVolumeInformationW@kernel32.dll stdcall';
+
+function GetDriveTypeW(lpRootPathName: string): DWORD;
+  external 'GetDriveTypeW@kernel32.dll stdcall';
+
+function NormalizeDir(Dir: String): String;
 begin
-  Result := '';
-  sUnInstPath := ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\GeoDa_is1'); //Your App GUID/ID
-  sUnInstallString := '';
-  if not RegQueryStringValue(HKLM, sUnInstPath, 'UninstallString', sUnInstallString) then
-    RegQueryStringValue(HKCU, sUnInstPath, 'UninstallString', sUnInstallString);
-  Result := sUnInstallString;
+  Result := Dir;
+  while (Length(Result) > 3) and (Copy(Result, Length(Result), 1) = '\') do
+    Result := Copy(Result, 1, Length(Result) - 1);
 end;
 
-function GetUninstallString2: string;
-var
-  sUnInstPath: string;
-  sUnInstallString: String;
+function GetParentDir(Path: String): String;
 begin
-  Result := '';
-  sUnInstPath := ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\GeoDa_is2'); //Alternative App GUID/ID
-  sUnInstallString := '';
-  if not RegQueryStringValue(HKLM, sUnInstPath, 'UninstallString', sUnInstallString) then
-    RegQueryStringValue(HKCU, sUnInstPath, 'UninstallString', sUnInstallString);
-  Result := sUnInstallString;
+  Result := NormalizeDir(ExtractFilePath(Path));
 end;
 
-function IsUpgrade: Boolean;
+function JoinDir(Dir, Name: String): String;
 begin
-  Result := (GetUninstallString() <> '') or (GetUninstallString2() <> '');
+  if Dir = '' then
+    Result := ''
+  else
+  begin
+    Dir := NormalizeDir(Dir);
+    if (Length(Dir) > 0) and (Copy(Dir, Length(Dir), 1) = '\') then
+      Result := Dir + Name
+    else
+      Result := Dir + '\' + Name;
+  end;
 end;
+
+function IsInnoUninstallerName(Name: String): Boolean;
+begin
+  Result := (CompareText(Copy(Name, 1, 5), 'unins') = 0) and
+            (CompareText(ExtractFileExt(Name), '.exe') = 0);
+end;
+
+function GetMachineUninstallString(KeyName: String): String;
+var
+  S: String;
+begin
+  Result := '';
+  if RegQueryStringValue(HKLM,
+      'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + KeyName,
+      'UninstallString', S) then
+    Result := RemoveQuotes(S);
+end;
+
+function GetExistingUninstaller: String;
+begin
+  Result := GetMachineUninstallString('GeoDa_is1');
+  if Result = '' then
+    Result := GetMachineUninstallString('GeoDa_is2');
+end;
+
+function IsUncPath(Path: String): Boolean;
+begin
+  Result := (Copy(Path, 1, 2) = '\\') or (Copy(Path, 1, 2) = '//');
+end;
+
+function IsRemotePath(Path: String): Boolean;
+var
+  Root: String;
+begin
+  Result := False;
+  Root := ExtractFileDrive(Path);
+  if Root = '' then
+    Exit;
+  Result := GetDriveTypeW(Root + '\') = 4; // DRIVE_REMOTE
+end;
+
+function IsNtfsPath(Path: String): Boolean;
+var
+  Root, VolName, FsName: String;
+  Serial, MaxComp, Flags: DWORD;
+begin
+  Result := False;
+  Root := ExtractFileDrive(Path);
+  if Root = '' then
+    Exit;
+  Root := Root + '\';
+  SetLength(VolName, 260);
+  SetLength(FsName, 260);
+  if GetVolumeInformation(Root, VolName, Length(VolName), Serial, MaxComp, Flags,
+                          FsName, Length(FsName)) then
+  begin
+    if Pos(#0, FsName) > 0 then
+      FsName := Copy(FsName, 1, Pos(#0, FsName) - 1);
+    Result := CompareText(Trim(FsName), 'NTFS') = 0;
+  end;
+end;
+
+function CanVerifyAcl(Path: String): Boolean;
+begin
+  Result := False;
+  if Path = '' then
+    Exit;
+  // Short-circuit so a UNC path never reaches GetVolumeInformation.
+  if IsUncPath(Path) then
+    Exit;
+  if IsRemotePath(Path) then
+    Exit;
+  Result := IsNtfsPath(Path);
+end;
+
+function CheckAcl(Path: String; CheckParent: Boolean; var Unsafe, Reparse, AncestorsUnsafe: Boolean): Boolean;
+var
+  ScriptFile, Script, Params, ParentFlag: String;
+  ResultCode: Integer;
+begin
+  Result := False;
+  Unsafe := True;
+  Reparse := True;
+  AncestorsUnsafe := True;
+  if Path = '' then
+    Exit;
+  if (not CheckParent) and (not FileExists(Path)) and (not DirExists(Path)) then
+    Exit;
+  ScriptFile := ExpandConstant('{tmp}\geoda-acl-check.ps1');
+  Script :=
+    'param([string]$Path, [string]$CheckParent)' + #13#10 +
+    '$ErrorActionPreference = ''Stop''' + #13#10 +
+    '$Trusted = @(''S-1-5-18'', ''S-1-5-32-544'', ''S-1-3-0'', ''S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'')' + #13#10 +
+    '$UnsafeContents = [int][System.Security.AccessControl.FileSystemRights]::Write -bor [int][System.Security.AccessControl.FileSystemRights]::Delete -bor [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership -bor 268435456 -bor 1073741824' + #13#10 +
+    '$UnsafeReplace = [int][System.Security.AccessControl.FileSystemRights]::Delete -bor [int][System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [int][System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [int][System.Security.AccessControl.FileSystemRights]::TakeOwnership -bor 268435456' + #13#10 +
+    '$Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value' + #13#10 +
+    '$Targets = @()' + #13#10 +
+    '$Contents = @{}' + #13#10 +
+    '$Parents = @{}' + #13#10 +
+    'if (Test-Path -LiteralPath $Path) { $Targets += $Path; $Contents[$Path] = $true }' + #13#10 +
+    'if ($CheckParent -eq ''1'') {' + #13#10 +
+    '    $Parent = [System.IO.Path]::GetDirectoryName($Path)' + #13#10 +
+    '    $Found = $false' + #13#10 +
+    '    if (($Parent -ne $null) -and ($Parent -ne '''') -and (Test-Path -LiteralPath $Parent)) {' + #13#10 +
+    '        $Targets += $Parent' + #13#10 +
+    '        $Parents[$Parent] = $true' + #13#10 +
+    '        $Found = $true' + #13#10 +
+    '    }' + #13#10 +
+    '    $Cur = $Parent' + #13#10 +
+    '    while (($Cur -ne $null) -and ($Cur -ne '''')) {' + #13#10 +
+    '        $Next = [System.IO.Path]::GetDirectoryName($Cur)' + #13#10 +
+    '        if (($Next -eq $null) -or ($Next -eq $Cur)) { break }' + #13#10 +
+    '        $Cur = $Next' + #13#10 +
+    '        if (Test-Path -LiteralPath $Cur) {' + #13#10 +
+    '            $Targets += $Cur' + #13#10 +
+    '            if (-not $Found) { $Parents[$Cur] = $true; $Found = $true }' + #13#10 +
+    '        }' + #13#10 +
+    '    }' + #13#10 +
+    '}' + #13#10 +
+    'if ($Targets.Count -eq 0) { exit 1 }' + #13#10 +
+    '$BadPrimary = 0' + #13#10 +
+    '$BadAncestor = 0' + #13#10 +
+    'foreach ($Target in $Targets) {' + #13#10 +
+    '    $Item = Get-Item -LiteralPath $Target -Force' + #13#10 +
+    '    if ($null -eq $Item) { exit 1 }' + #13#10 +
+    '    if ((([int]$Item.Attributes) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { exit 11 }' + #13#10 +
+    '    $Acl = Get-Acl -LiteralPath $Target' + #13#10 +
+    '    if ($null -eq $Acl) { exit 1 }' + #13#10 +
+    '    $IsPrimary = $Contents.ContainsKey($Target)' + #13#10 +
+    '    $Higher = (-not $IsPrimary) -and (-not $Parents.ContainsKey($Target))' + #13#10 +
+    '    if ($Higher) { $Mask = $UnsafeReplace } else { $Mask = $UnsafeContents }' + #13#10 +
+    '    $Owner = $null' + #13#10 +
+    '    try { $Owner = $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
+    '    if (($Trusted -notcontains $Owner) -and ($Owner -ne $Me)) {' + #13#10 +
+    '        if ($IsPrimary) { $BadPrimary++ } else { $BadAncestor++ }' + #13#10 +
+    '    }' + #13#10 +
+    '    foreach ($Ace in $Acl.Access) {' + #13#10 +
+    '        if ($Higher -and ((([int]$Ace.PropagationFlags) -band [int][System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0)) { continue }' + #13#10 +
+    '        $Sid = $null' + #13#10 +
+    '        try { $Sid = $Ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }' + #13#10 +
+    '        if (($Ace.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow) -and' + #13#10 +
+    '            ((([int]($Ace.FileSystemRights)) -band $Mask) -ne 0) -and' + #13#10 +
+    '            ($Trusted -notcontains $Sid) -and ($Sid -ne $Me)) {' + #13#10 +
+    '            if ($IsPrimary) { $BadPrimary++ } else { $BadAncestor++ }' + #13#10 +
+    '        }' + #13#10 +
+    '    }' + #13#10 +
+    '}' + #13#10 +
+    'if ($BadAncestor -gt 0) { exit 12 }' + #13#10 +
+    'if ($BadPrimary -gt 0) { exit 10 }' + #13#10 +
+    'exit 0';
+  if not SaveStringToFile(ScriptFile, Script, False) then
+  begin
+    AclCheckInconclusive := True;
+    Log('Could not write the ACL check script; assuming the path is not trustworthy.');
+    Exit;
+  end;
+  if CheckParent then
+    ParentFlag := '1'
+  else
+    ParentFlag := '0';
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" "' + Path + '" "' + ParentFlag + '"';
+  if Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
+          Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    if ResultCode = 0 then
+    begin
+      Result := True;
+      Unsafe := False;
+      Reparse := False;
+      AncestorsUnsafe := False;
+    end
+    else if ResultCode = 10 then
+    begin
+      Result := True;
+      Unsafe := True;
+      Reparse := False;
+      AncestorsUnsafe := False;
+    end
+    else if ResultCode = 11 then
+    begin
+      Result := True;
+      Unsafe := True;
+      Reparse := True;
+      AncestorsUnsafe := False;
+    end
+    else if ResultCode = 12 then
+    begin
+      Result := True;
+      Unsafe := False;
+      Reparse := False;
+      AncestorsUnsafe := True;
+    end
+    else
+    begin
+      AclCheckInconclusive := True;
+      Log('ACL check on ' + Path + ' returned exit code ' + IntToStr(ResultCode) + '; assuming it is not trustworthy.');
+    end;
+  end
+  else
+  begin
+    AclCheckInconclusive := True;
+    Log('Could not run PowerShell to check the ACL of ' + Path + '; assuming it is not trustworthy.');
+  end;
+  DeleteFile(ScriptFile);
+end;
+
+function UninstallerIsTrusted(ExePath: String; var Trusted: Boolean): Boolean;
+var
+  Name, DataPath: String;
+  Ok, Unsafe, Reparse, AncestorsUnsafe: Boolean;
+  DataOk, DataUnsafe, DataReparse, DataAnc: Boolean;
+begin
+  Result := False;
+  Trusted := False;
+  if ExePath = '' then
+    Exit;
+  Name := ExtractFileName(ExePath);
+  if not IsInnoUninstallerName(Name) then
+  begin
+    Log('The registered uninstaller is not an Inno Setup uninstaller: ' + ExePath);
+    Exit;
+  end;
+  if not FileExists(ExePath) then
+  begin
+    Log('The registered uninstaller does not exist: ' + ExePath);
+    Exit;
+  end;
+  DataPath := ChangeFileExt(ExePath, '.dat');
+  if not FileExists(DataPath) then
+  begin
+    Log('The registered uninstaller log does not exist: ' + DataPath);
+    Exit;
+  end;
+  if not CanVerifyAcl(ExePath) then
+  begin
+    Log('The registered uninstaller is not on a local NTFS volume: ' + ExePath);
+    Exit;
+  end;
+  Ok := CheckAcl(ExePath, True, Unsafe, Reparse, AncestorsUnsafe);
+  if not Ok then
+    Exit;
+  DataOk := CheckAcl(DataPath, False, DataUnsafe, DataReparse, DataAnc);
+  if not DataOk then
+    Exit;
+  Result := True;
+  Trusted := (not Unsafe) and (not Reparse) and (not AncestorsUnsafe) and
+             (not DataUnsafe) and (not DataReparse) and (not DataAnc);
+end;
+
+// Returns the HKLM uninstaller only when the file, its log, its folder and
+// its ancestors pass the check. HKCU registrations are never executed.
+function FindTrustedUninstaller: String;
+var
+  Candidate: String;
+  Ok, Trusted: Boolean;
+begin
+  Result := '';
+  Candidate := GetMachineUninstallString('GeoDa_is1');
+  if Candidate <> '' then
+  begin
+    Ok := UninstallerIsTrusted(Candidate, Trusted);
+    if Ok and Trusted then
+    begin
+      Result := Candidate;
+      Exit;
+    end;
+  end;
+  Candidate := GetMachineUninstallString('GeoDa_is2');
+  if Candidate <> '' then
+  begin
+    Ok := UninstallerIsTrusted(Candidate, Trusted);
+    if Ok and Trusted then
+      Result := Candidate;
+  end;
+end;
+
+
 
 function IsGeoDaInstalled: Boolean;
 begin
@@ -207,45 +493,19 @@ begin
   Result := UninstallParams;
 end;
 
-function UninstallExistingGeoDa: Boolean;
+function UninstallExistingGeoDa(ExePath: String): Boolean;
 var
   iResultCode: Integer;
-  sUnInstallString: string;
-  UninstallSuccess: Boolean;
-  UninstallParams: string;
+  UninstallParams: String;
 begin
-  Result := True;
-  UninstallSuccess := False;
+  Result := False;
+  if ExePath = '' then
+    Exit;
   UninstallParams := GetUninstallParameters();
-  
-  // Try first uninstall string
-  sUnInstallString := GetUninstallString();
-  if sUnInstallString <> '' then
+  if Exec(ExePath, UninstallParams, '', SW_HIDE, ewWaitUntilTerminated, iResultCode) then
   begin
-    sUnInstallString := RemoveQuotes(sUnInstallString);
-    if Exec(ExpandConstant(sUnInstallString), UninstallParams, '', SW_HIDE, ewWaitUntilTerminated, iResultCode) then
-    begin
-      UninstallSuccess := True;
-    end;
-  end;
-  
-  // Try second uninstall string if first failed
-  if not UninstallSuccess then
-  begin
-    sUnInstallString := GetUninstallString2();
-    if sUnInstallString <> '' then
-    begin
-      sUnInstallString := RemoveQuotes(sUnInstallString);
-      if Exec(ExpandConstant(sUnInstallString), UninstallParams, '', SW_HIDE, ewWaitUntilTerminated, iResultCode) then
-      begin
-        UninstallSuccess := True;
-      end;
-    end;
-  end;
-  
-  // Wait a moment for uninstall to complete
-  if UninstallSuccess then
-  begin
+    Result := True;
+    // Wait a moment for uninstall to complete
     Sleep(2000);
   end;
 end;
@@ -254,44 +514,46 @@ function InitializeSetup: Boolean;
 var
   V: Integer;
   UninstallAttempted: Boolean;
+  ExePath: String;
 begin
   Result := True; // in case when no previous version is found
   UninstallAttempted := False;
-  
+  ExePath := '';
+
   if IsGeoDaInstalled then
   begin
-    // Check if installer is running in silent mode
-    if WizardSilent() then
+    ExePath := FindTrustedUninstaller;
+    if ExePath = '' then
+    begin
+      // Never run a per-user or unverified uninstaller with this installer's
+      // privileges: install over the existing version instead.
+      Log('The existing GeoDa uninstaller cannot be verified as trustworthy; installing over it.');
+      if not WizardSilent() then
+        MsgBox('For security, GeoDa will install over the existing version instead of running an unverified uninstaller.', mbInformation, MB_OK);
+    end
+    else if WizardSilent() then
     begin
       // In silent mode, automatically uninstall existing version
       UninstallAttempted := True;
-      if UninstallExistingGeoDa() then
+      if UninstallExistingGeoDa(ExePath) then
       begin
-        // Check if uninstall was successful
         if IsGeoDaInstalled then
-        begin
-          // In silent mode, continue anyway to avoid blocking
           Log('Warning: Automatic uninstall may not have completed successfully, but continuing with installation in silent mode.');
-        end;
       end
       else
-      begin
-        // In silent mode, continue anyway to avoid blocking
         Log('Warning: Failed to automatically uninstall existing version, but continuing with installation in silent mode.');
-      end;
     end
     else
     begin
       // Interactive mode - show message box
-      V := MsgBox('An existing version of GeoDa was detected. Would you like to automatically uninstall it before installing the new version?' + #13#10 + #13#10 + 
+      V := MsgBox('An existing version of GeoDa was detected. Would you like to automatically uninstall it before installing the new version?' + #13#10 + #13#10 +
                   'Click Yes to automatically uninstall the existing version.' + #13#10 +
                   'Click No to cancel the installation.', mbInformation, MB_YESNO);
       if V = IDYES then
       begin
         UninstallAttempted := True;
-        if UninstallExistingGeoDa() then
+        if UninstallExistingGeoDa(ExePath) then
         begin
-          // Check if uninstall was successful
           if IsGeoDaInstalled then
           begin
             V := MsgBox('The automatic uninstall may not have completed successfully. Would you like to continue with the installation anyway?' + #13#10 + #13#10 +
