@@ -149,7 +149,12 @@ jobs:
           cd create-dmg
           ./geoda.sh $GEODA_VERSION
           if [ "$GEODA_SKIP_CODESIGN" != "1" ]; then
-            codesign --timestamp -s "Developer ID Application: Geodapress LLC (26M5NG43GP)" -i edu.uchicago.spatial GeoDa$GEODA_VERSION-Installer.dmg
+            # Sign the DMG through the helper so a transient timestamp-server
+            # timeout is retried instead of failing the job one step later.
+            python3 ../codesign_utils.py --dmg \
+              --identity "Developer ID Application: Geodapress LLC (26M5NG43GP)" \
+              -i edu.uchicago.spatial \
+              "GeoDa$GEODA_VERSION-Installer.dmg"
           fi
 
       - name: Notarize DMG
