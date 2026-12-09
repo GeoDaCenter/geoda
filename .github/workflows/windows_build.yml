@@ -416,19 +416,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             Write-Warning "Failed to update installer version numbers, continuing with build..."
           }
+          # Invoke the pinned compiler by absolute path so a side-by-side Inno
+          # Setup on PATH cannot shadow it.
+          $ISCC = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $ISCC)) {
+            throw "Pinned Inno Setup compiler not found: $ISCC"
+          }
           if($env:platform -eq "x86")
           {
-            ISCC.exe /q installer\32bit\GeoDa.iss
-            ISCC.exe /q installer\32bit\GeoDa-win7+.iss
+            & $ISCC /q installer\32bit\GeoDa.iss
+            & $ISCC /q installer\32bit\GeoDa-win7+.iss
           } 
           elseif($env:platform -eq "x64")
           {
-            ISCC.exe /q installer\64bit\GeoDa.iss
-            ISCC.exe /q installer\64bit\GeoDa-win7+.iss
+            & $ISCC /q installer\64bit\GeoDa.iss
+            & $ISCC /q installer\64bit\GeoDa-win7+.iss
           }
           elseif($env:platform -eq "arm64")
           {
-            ISCC.exe /q installer\arm64\GeoDa.iss
+            & $ISCC /q installer\arm64\GeoDa.iss
           }
 
       - uses: actions/upload-artifact@v4

@@ -32,7 +32,8 @@ ArchitecturesInstallIn64BitMode=x64
 
 ChangesAssociations=yes
 UninstallLogMode=new
-; Guarantee the path-redirection mitigation the recursive-removal design relies on.
+; Inno's default. It only takes effect on Windows 10 22H2+/Windows 11;
+; older Windows ignores it, so the pre-delete checks remain required.
 RedirectionGuard=yes
 
 ShowLanguageDialog=yes
@@ -138,6 +139,8 @@ var
   PreviousUninstaller: String;
   SkipOldUninstaller: Boolean;
   AclCheckInconclusive: Boolean;
+  OldUnsafeFolder1: String;
+  OldUnsafeFolder2: String;
 
 // GetVolumeInformation and GetDriveType are not built-in support functions;
 // declare them so the installer can tell a local NTFS volume (where the ACL
@@ -152,6 +155,10 @@ function GetVolumeInformation(
 
 function GetDriveTypeW(lpRootPathName: string): DWORD;
   external 'GetDriveTypeW@kernel32.dll stdcall';
+
+function GetFullPathNameW(lpFileName: String; nBufferLength: DWORD;
+  lpBuffer: String; lpFilePart: DWORD): DWORD;
+  external 'GetFullPathNameW@kernel32.dll stdcall';
 
 function IsX64: Boolean;
 begin
@@ -205,11 +212,37 @@ begin
     Result := GetMachineUninstallString('GeoDa_is2');
 end;
 
-function NormalizeDir(Dir: String): String;
+// Canonicalizes a path for trust comparisons: strips a \\?\ prefix, resolves
+// . and .. components, and removes a trailing backslash except on a root.
+function CanonicalizePath(Path: String): String;
+var
+  Buf: String;
+  Len: DWORD;
 begin
-  Result := Dir;
+  Result := Path;
+  if Result = '' then
+    Exit;
+  if Copy(Result, 1, 4) = '\\?\' then
+  begin
+    if CompareText(Copy(Result, 5, 4), 'UNC\') = 0 then
+      Result := '\\' + Copy(Result, 9, Length(Result) - 8)
+    else if (Length(Result) >= 7) and (Copy(Result, 6, 1) = ':') then
+      Result := Copy(Result, 5, Length(Result) - 4);
+  end;
+  SetLength(Buf, 4096);
+  Len := GetFullPathNameW(Result, Length(Buf), Buf, 0);
+  if (Len > 0) and (Len < 4096) then
+  begin
+    if Pos(#0, Buf) > 0 then
+      Result := Copy(Buf, 1, Pos(#0, Buf) - 1);
+  end;
   while (Length(Result) > 3) and (Copy(Result, Length(Result), 1) = '\') do
     Result := Copy(Result, 1, Length(Result) - 1);
+end;
+
+function NormalizeDir(Dir: String): String;
+begin
+  Result := CanonicalizePath(Dir);
 end;
 
 function GetParentDir(Path: String): String;
@@ -308,6 +341,90 @@ end;
 function PreviousInstallIsGeoDaTree: Boolean;
 begin
   Result := IsProvenGeoDaTree(PreviousInstallDir, PreviousUninstaller);
+end;
+
+// True when Dir is one of the default GeoDa installation folders. These are
+// admin-only, so the recursive removal may proceed without enumerating them.
+function IsDefaultGeoDaDir(Dir: String): Boolean;
+var
+  N: String;
+begin
+  N := NormalizeDir(Dir);
+  Result := (CompareText(N, NormalizeDir(ExpandConstant('{pf}\GeoDa Software'))) = 0) or
+            (CompareText(N, 'C:\Program Files\GeoDa Software') = 0) or
+            (CompareText(N, 'C:\Program Files (x86)\GeoDa Software') = 0);
+end;
+
+// True when Name is an entry GeoDa's installers create in {app}. The arm64
+// installer ships libraries\bin\*.dll, so any root-level DLL is accepted.
+function IsAllowedGeoDaEntry(Name: String; Attr: LongWord): Boolean;
+var
+  Lower, Ext: String;
+begin
+  Lower := Lowercase(Name);
+  if (Attr and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+  begin
+    Result := (Lower = 'basemap_cache') or (Lower = 'data') or
+              (Lower = 'lang') or (Lower = 'proj') or
+              (Lower = 'spreg_engine') or (Lower = 'web_plugins');
+    Exit;
+  end;
+  if Copy(Lower, 1, 5) = 'unins' then
+  begin
+    Ext := ExtractFileExt(Lower);
+    if (Ext = '.exe') or (Ext = '.dat') or (Ext = '.msg') then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+  if ExtractFileExt(Lower) = '.dll' then
+  begin
+    Result := True;
+    Exit;
+  end;
+  Result := (Lower = 'geoda.exe') or (Lower = 'geoda.ico') or
+            (Lower = 'copyright.txt') or (Lower = 'gplv3.txt') or
+            (Lower = 'cache.sqlite') or (Lower = 'geoda_prefs.sqlite') or
+            (Lower = 'geoda_prefs.json') or (Lower = 'lisa_kernel.cl') or
+            (Lower = 'vc_redist.x64.exe') or (Lower = 'vc_redist.x86.exe') or
+            (Lower = 'vc_redist.arm64.exe');
+end;
+
+// True when every top-level entry of Dir is something GeoDa's installers
+// create. Directories GeoDa creates are accepted as a whole.
+function TreeHasOnlyGeoDaEntries(Dir: String): Boolean;
+var
+  FindRec: TFindRec;
+  Name: String;
+begin
+  Result := False;
+  if (Dir = '') or (not DirExists(Dir)) then
+    Exit;
+  Result := True;
+  if not FindFirst(AddBackslash(Dir) + '*', FindRec) then
+    Exit;
+  repeat
+    Name := FindRec.Name;
+    if (Name <> '.') and (Name <> '..') then
+    begin
+      if not IsAllowedGeoDaEntry(Name, FindRec.Attributes) then
+      begin
+        Log('Unexpected entry in the previous installation folder: ' + Name);
+        Result := False;
+      end;
+    end;
+  until (not Result) or (not FindNext(FindRec));
+  FindClose(FindRec);
+end;
+
+// True when the recorded previous folder is GeoDa's own tree and, for a custom
+// folder, contains nothing but GeoDa's own entries.
+function PreviousInstallCanBeRemoved: Boolean;
+begin
+  Result := IsProvenGeoDaTree(PreviousInstallDir, PreviousUninstaller) and
+            (IsDefaultGeoDaDir(PreviousInstallDir) or
+             TreeHasOnlyGeoDaEntries(PreviousInstallDir));
 end;
 
 // True for system folders that are safe as the nearest existing ancestor of a
@@ -464,6 +581,7 @@ end;
 function CanVerifyAcl(Path: String): Boolean;
 begin
   Result := False;
+  Path := CanonicalizePath(Path);
   if Path = '' then
     Exit;
   // Short-circuit so a UNC path never reaches GetVolumeInformation.
@@ -474,7 +592,9 @@ begin
   Result := IsNtfsPath(Path);
 end;
 
-// Runs the ACL/owner check for Path in PowerShell. Returns True when the check
+// Runs the ACL/owner check for Path in PowerShell. Upgrades and custom
+// destinations require a working Windows PowerShell; a failure is
+// inconclusive and setup fails closed. Returns True when the check
 // completed, storing in Unsafe whether the path itself may be modified, in
 // Reparse whether the path (or a parent, when CheckParent is True) is a
 // reparse point, and in AncestorsUnsafe whether a parent folder may be
@@ -483,7 +603,7 @@ end;
 // the rights needed to replace a child, ignoring inherit-only entries.
 function CheckAcl(Path: String; CheckParent: Boolean; var Unsafe, Reparse, AncestorsUnsafe: Boolean): Boolean;
 var
-  ScriptFile, Script, Params, ParentFlag: String;
+  ScriptFile, Script, Params, ParentFlag, P: String;
   ResultCode: Integer;
 begin
   Result := False;
@@ -492,6 +612,7 @@ begin
   AncestorsUnsafe := True;
   if Path = '' then
     Exit;
+  Path := CanonicalizePath(Path);
   if (not CheckParent) and (not FileExists(Path)) and (not DirExists(Path)) then
     Exit;
   ScriptFile := ExpandConstant('{tmp}\geoda-acl-check.ps1');
@@ -566,7 +687,10 @@ begin
     ParentFlag := '1'
   else
     ParentFlag := '0';
-  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" "' + Path + '" "' + ParentFlag + '"';
+  P := Path;
+  if (not IsDriveRootDir(P)) and (Length(P) > 0) and (Copy(P, Length(P), 1) = '\') then
+    P := Copy(P, 1, Length(P) - 1);
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptFile + '" "' + P + '" "' + ParentFlag + '"';
   if Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
           Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
@@ -627,6 +751,7 @@ begin
   Trusted := False;
   if ExePath = '' then
     Exit;
+  ExePath := CanonicalizePath(ExePath);
   Name := ExtractFileName(ExePath);
   if not IsInnoUninstallerName(Name) then
   begin
@@ -672,6 +797,7 @@ begin
   Result := False;
   Unsafe := True;
   Reparse := True;
+  Dir := CanonicalizePath(Dir);
   if (Dir = '') or (not DirExists(Dir)) then
     Exit;
   ScriptFile := ExpandConstant('{tmp}\geoda-tree-check.ps1');
@@ -863,22 +989,34 @@ var
   Ok, Trusted: Boolean;
 begin
   Result := '';
+  OldUnsafeFolder1 := '';
+  OldUnsafeFolder2 := '';
   Candidate := GetMachineUninstallString('GeoDa_is1');
   if Candidate <> '' then
   begin
     Ok := UninstallerIsTrusted(Candidate, Trusted);
-    if Ok and Trusted and IsSecureInstallDir(GetParentDir(Candidate)) then
+    if Ok then
     begin
-      Result := Candidate;
-      Exit;
+      if Trusted and IsSecureInstallDir(GetParentDir(Candidate)) then
+      begin
+        Result := Candidate;
+        Exit;
+      end;
+      if not Trusted then
+        OldUnsafeFolder1 := GetParentDir(Candidate);
     end;
   end;
   Candidate := GetMachineUninstallString('GeoDa_is2');
   if Candidate <> '' then
   begin
     Ok := UninstallerIsTrusted(Candidate, Trusted);
-    if Ok and Trusted and IsSecureInstallDir(GetParentDir(Candidate)) then
-      Result := Candidate;
+    if Ok then
+    begin
+      if Trusted and IsSecureInstallDir(GetParentDir(Candidate)) then
+        Result := Candidate
+      else if not Trusted then
+        OldUnsafeFolder2 := GetParentDir(Candidate);
+    end;
   end;
 end;
 
@@ -892,7 +1030,7 @@ begin
   Dir := ExpandConstant('{app}');
   Result := (PreviousInstallDir <> '') and
             (CompareText(NormalizeDir(Dir), NormalizeDir(PreviousInstallDir)) = 0) and
-            PreviousInstallIsGeoDaTree;
+            PreviousInstallCanBeRemoved;
 end;
 
 // User-facing reason a destination was rejected, based on why the check
@@ -921,14 +1059,24 @@ begin
 
   if SkipOldUninstaller and (PreviousInstallDir <> '') then
   begin
+    // A stale registration: there is nothing to remove.
+    if not DirExists(PreviousInstallDir) then
+    begin
+      Log('The previous installation folder no longer exists: ' + PreviousInstallDir);
+      if not ValidateDestination(Dir) then
+      begin
+        Result := DestinationErrorMessage(Dir);
+        Exit;
+      end;
+    end
     // Never recursively delete a folder unless it is provably GeoDa's own
     // tree: registered uninstaller, its log and GeoDa.exe in that folder, and
     // the folder is not a drive root or a protected system directory.
-    if not PreviousInstallIsGeoDaTree then
+    else if not PreviousInstallCanBeRemoved then
     begin
       if SameDir then
       begin
-        Result := 'GeoDa cannot upgrade this folder because it is not a recognized GeoDa installation (the registered uninstaller, its log or GeoDa.exe is missing, or the folder is a protected system folder). Setup will not delete it. Remove that folder manually, then run Setup again.';
+        Result := 'GeoDa cannot upgrade this folder because it is not a recognized GeoDa installation or it contains files that GeoDa did not install. Uninstall GeoDa or clean that folder manually, then run Setup again. Setup will not delete it.';
         Exit;
       end;
       if not ValidateDestination(Dir) then
@@ -936,7 +1084,7 @@ begin
         Result := DestinationErrorMessage(Dir);
         Exit;
       end;
-      Log('Warning: the previous installation folder was left in place because it is not a recognized GeoDa installation: ' + PreviousInstallDir);
+      Log('Warning: the previous installation folder was left in place because it is not a recognized GeoDa installation or it contains files GeoDa did not install: ' + PreviousInstallDir);
     end
     else if not CanVerifyAcl(PreviousInstallDir) then
     begin
@@ -1077,8 +1225,9 @@ begin
     end;
   end;
 
-  // Run the redistributable from the elevated {tmp}, not from a destination
-  // that may not have passed the local-NTFS ACL check.
+  // Run the redistributable from the elevating user's {tmp} (not writable by
+  // other local users), not from a destination that may not have passed the
+  // local-NTFS ACL check.
   if VCRedistNeedsInstall then
     ExtractTemporaryFile('VC_redist.x64.exe');
 end;
@@ -1153,6 +1302,7 @@ var
   V: Integer;
   UninstallAttempted: Boolean;
   ExePath: String;
+  SecureDir: String;
 begin
   Result := True; // in case when no previous version is found
   UninstallAttempted := False;
@@ -1176,9 +1326,18 @@ begin
     else
     begin
       SkipOldUninstaller := True;
-      // Persistently forget the marker, so a cancelled run cannot make the
-      // next attempt trust this uninstaller.
-      RegDeleteValue(HKLM, 'Software\GeoDaCenter\GeoDa', 'SecureAppDir');
+      // Forget the marker only when the uninstaller was actually evaluated
+      // and found unsafe, and only when the marker names the folder that was
+      // checked. An inconclusive check (PowerShell blocked, non-NTFS) must
+      // leave the marker alone so a later upgrade can still trust it.
+      if RegQueryStringValue(HKLM, 'Software\GeoDaCenter\GeoDa', 'SecureAppDir', SecureDir) then
+      begin
+        if ((OldUnsafeFolder1 <> '') and
+            (CompareText(NormalizeDir(SecureDir), NormalizeDir(OldUnsafeFolder1)) = 0)) or
+           ((OldUnsafeFolder2 <> '') and
+            (CompareText(NormalizeDir(SecureDir), NormalizeDir(OldUnsafeFolder2)) = 0)) then
+          RegDeleteValue(HKLM, 'Software\GeoDaCenter\GeoDa', 'SecureAppDir');
+      end;
       if PreviousInstallDir = '' then
         Log('Warning: a previous GeoDa registration was found outside the standard installation folder and will be left in place.');
     end;
