@@ -7,9 +7,26 @@ files:
 - install.sh
 - notarize-app.sh
 - install_name.py
+- codesign_utils.py
 - code_sign.py
 
 (NOTE: other files are not used anymore)
+
+The supported packaging path is `make app`, as run by
+`.github/workflows/osx_build.yml`: it builds `build/GeoDa.app`, copies the
+Homebrew dependencies, signs every bundled library through `codesign_utils.py`
+(with retries for transient Apple timestamp-server failures) and signs the
+installer DMG through the same helper.
+
+The Xcode projects are **not** a supported packaging entry point and are not
+kept in sync with the current Homebrew/GDAL layout -- their Run Scripts still
+contain hard-coded `/Users/...` paths and old dylib versions. If you use
+`GeoDa.m1.xcodeproj` anyway, note that its Run Script calls `install_name.py`
+with a certificate SHA-1 (e.g. `0046C0AE0D6933F7CD8A67875F820AF13CD63439`)
+instead of the certificate common name. Both forms are accepted:
+`codesign_utils.py` resolves a SHA-1 to its common name with
+`security find-identity` for the signature check, and falls back to
+`codesign --verify --strict` when the certificate is not in the keychain.
 
 ***On x86_64 MacOS***
 

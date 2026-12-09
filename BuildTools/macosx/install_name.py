@@ -12,6 +12,21 @@ from shutil import copyfile
 from codesign_utils import sign, sign_directory, verify_directory
 
 
+def install_name_tool(*args):
+    """Run install_name_tool and fail the build when it fails.
+
+    The previous os.system() call ignored the exit status, which can leave an
+    absolute Homebrew path inside a dylib that is then signed as if it were
+    self-contained.
+    """
+    result = subprocess.run(['install_name_tool'] + list(args),
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(
+            'install_name_tool {} failed:\n{}'.format(
+                ' '.join(args), (result.stderr or result.stdout).strip()))
+
+
 def get_gdal_dylib_name():
     """Get the GDAL dylib name dynamically"""
     try:
@@ -114,9 +129,8 @@ def process_dependency(framework_path, dylib_name):
                 copyfile(copyitem, dest, follow_symlinks=True)
             # install_name_tool current item
             new_path = f"@executable_path/../Frameworks/{file_name}"
-            cmd = f'install_name_tool -change "{item}" "{new_path}" {dylib_path}'
             if not CODESIGN_ONLY:
-                os.system(cmd)
+                install_name_tool('-change', item, new_path, dylib_path)
             # process item
             process_dependency(framework_path, file_name)
     # Sign each processed dylib. With no identity (CI on fork pull requests,
