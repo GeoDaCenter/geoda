@@ -21,6 +21,7 @@
 #include "SpregEngine.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -631,12 +632,26 @@ bool Result::Read(const wxString& job_dir, wxString& err)
 						|| offset + nbytes > static_cast<long long>(payload.size())) {
 						continue;
 					}
-					const size_t count = static_cast<size_t>(nbytes / sizeof(double));
-					// memcpy, not a cast: the payload is a character buffer and
-					// has no reason to be aligned for doubles
-					std::vector<double> values(count);
-					std::memcpy(&values[0], &payload[static_cast<size_t>(offset)],
-								count * sizeof(double));
+					// Decode by the array's declared dtype: the region ids are
+					// int32, so reading them as doubles would misread the bytes
+					// and halve the element count.
+					const wxString dtype = AsString(FindMember(e, "dtype"));
+					const char* raw = &payload[static_cast<size_t>(offset)];
+					std::vector<double> values;
+					if (dtype == wxString::FromUTF8(kFloat64)) {
+						const size_t count = static_cast<size_t>(nbytes / sizeof(double));
+						// memcpy, not a cast: the payload is a character buffer
+						// and has no reason to be aligned for doubles
+						values.resize(count);
+						std::memcpy(&values[0], raw, count * sizeof(double));
+					} else if (dtype == wxString::FromUTF8(kInt32)) {
+						const size_t count = static_cast<size_t>(nbytes / sizeof(int32_t));
+						std::vector<int32_t> ints(count);
+						std::memcpy(&ints[0], raw, count * sizeof(int32_t));
+						values.assign(ints.begin(), ints.end());
+					} else {
+						continue;
+					}
 					*wanted[w].target = values;
 				}
 			}
