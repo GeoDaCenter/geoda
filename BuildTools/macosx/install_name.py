@@ -9,6 +9,8 @@ import re
 from pathlib import Path
 from shutil import copyfile
 
+from codesign_utils import sign, sign_directory, verify_directory
+
 
 def get_gdal_dylib_name():
     """Get the GDAL dylib name dynamically"""
@@ -122,14 +124,25 @@ def process_dependency(framework_path, dylib_name):
     # ad-hoc signature rather than skipping: the .app bundle cannot be signed
     # while its nested libraries are unsigned, which fails the build with
     # "code object is not signed at all / In subcomponent: ...".
-    if CODESIGN_ID:
-        cmd = f'codesign --force --timestamp -o runtime -s "{CODESIGN_ID}" {dylib_path}'
-    else:
-        cmd = f'codesign --force -s - {dylib_path}'
+    # sign() checks the exit status and retries when Apple's timestamp server
+    # times out; the old os.system() call ignored a failed signature and left
+    # an unsigned dylib behind for the final bundle sign to trip over.
     print("codesign:", dylib_path)
-    os.system(cmd)
+    sign(dylib_path, CODESIGN_ID)
 
 
 process_dependency(FRAMEWORK_PATH, "libwx_osx_cocoau_gl-3.2.dylib")
 process_dependency(FRAMEWORK_PATH, "libwx_osx_cocoau-3.2.dylib")
 process_dependency(FRAMEWORK_PATH, GDAL_DYLIB_NAME)
+
+# Safety net: sign anything in Frameworks that the dependency walk above did
+# not reach, then check that the whole directory is signed. This keeps the
+# package working when a Homebrew update adds a dylib through a dependency
+# edge install_name.py does not understand, instead of leaving it unsigned
+# until the final `codesign GeoDa.app` fails on it.
+signed = sign_directory(FRAMEWORK_PATH, CODESIGN_ID)
+if signed:
+    print("signed bundled code missed by dependency walk:")
+    for item in signed:
+        print("  " + item)
+verify_directory(FRAMEWORK_PATH, CODESIGN_ID)
