@@ -508,30 +508,90 @@ long long EngineSize(const wxString& engine_dir)
 	return total;
 }
 
+namespace {
+
+/** The dotted release of a version, without a local or pre-release suffix.
+ *
+ * "1.9.2+linux.1" and "1.9.2-rc1" are both release 1.9.2: the suffix is not a
+ * component to compare, and leaving it attached would make the last component
+ * of, say, "1.9.2+linux.1" against "1.9.2+linux.2" look like a release 1 vs 2.
+ */
+wxString ReleaseVersion(const wxString& version)
+{
+	const int plus = version.Find('+');        // PEP 440 local version
+	const int dash = version.Find('-');        // pre-release suffix
+	int cut = -1;
+	if (plus != wxNOT_FOUND && (cut < 0 || plus < cut)) cut = plus;
+	if (dash != wxNOT_FOUND && (cut < 0 || dash < cut)) cut = dash;
+	return cut < 0 ? version : version.Left(cut);
+}
+
+/** The spreg version in an engine directory name.
+ *
+ * "spreg-1.10.0-py313-linux-x86_64" -> "1.10.0".
+ */
+wxString EngineDirVersion(const wxString& path)
+{
+	const wxString name = wxFileName(path).GetFullName();
+	if (!name.StartsWith("spreg-")) return wxEmptyString;
+	const wxString rest = name.Mid(6);
+	const int dash = rest.Find("-py");
+	return dash == wxNOT_FOUND ? rest : rest.Left(dash);
+}
+
+} // namespace
+
+bool IsOlderVersion(const wxString& installed, const wxString& shipped)
+{
+	if (installed.IsEmpty() || shipped.IsEmpty()) return false;
+	const wxArrayString have = wxSplit(ReleaseVersion(installed), '.');
+	const wxArrayString want = wxSplit(ReleaseVersion(shipped), '.');
+	const size_t count = have.size() > want.size() ? have.size() : want.size();
+	for (size_t i = 0; i < count; ++i) {
+		long a = 0, b = 0;
+		if (i < have.size()) have[i].ToLong(&a);
+		if (i < want.size()) want[i].ToLong(&b);
+		if (a != b) return a < b;
+	}
+	return false;
+}
+
 Status Discover(const Manifest& manifest)
 {
 	Status status;
 
+	// The directory this GeoDa's manifest installs into comes first.  After an
+	// update the older version's directory can still be on disk, and its name
+	// sorts higher lexicographically ("spreg-1.9.1" over "spreg-1.10.0"), so
+	// discovery must not simply take the largest name.
 	std::vector<wxString> candidates;
+	wxString shipped_dir;
 	const Artifact* artifact = manifest.ForThisPlatform();
 	if (artifact) {
-		candidates.push_back(EnginesRoot() + manifest.EngineDirName(*artifact));
+		shipped_dir = EnginesRoot() + manifest.EngineDirName(*artifact);
+		candidates.push_back(shipped_dir);
 	}
 
 	// any other engine that is lying around (an older GeoDa's, or one installed
 	// by hand): the newest one whose protocol matches will do
+	std::vector<wxString> others;
 	{
 		wxDir dir(EnginesRoot());
 		wxString name;
 		bool more = dir.IsOpened()
 			&& dir.GetFirst(&name, "spreg-*", wxDIR_DIRS | wxDIR_HIDDEN);
 		while (more) {
-			candidates.push_back(EnginesRoot() + name);
+			const wxString path = EnginesRoot() + name;
+			if (path != shipped_dir) others.push_back(path);
 			more = dir.GetNext(&name);
 		}
 	}
-	std::sort(candidates.begin(), candidates.end());
-	std::reverse(candidates.begin(), candidates.end());
+	// newest first by numeric version rather than by directory name
+	std::sort(others.begin(), others.end(),
+			  [](const wxString& a, const wxString& b) {
+				  return IsOlderVersion(EngineDirVersion(b), EngineDirVersion(a));
+			  });
+	candidates.insert(candidates.end(), others.begin(), others.end());
 
 	for (size_t i = 0; i < candidates.size(); ++i) {
 		const wxString& dir = candidates[i];

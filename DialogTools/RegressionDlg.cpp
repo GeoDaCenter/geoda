@@ -467,14 +467,38 @@ void RegressionDlg::RefreshSpregState()
 
 	m_spreg_installed = status.installed;
 	if (status.installed) {
-		m_spreg_status->SetLabel(wxString::Format(_("spreg %s ready"), status.version));
+		// the engine already on disk may be older than the one this GeoDa
+		// ships; the Install button then stays, saying Update - but only when
+		// this platform actually has an artifact to download
+		const SpregEngine::Artifact* artifact = manifest.ForThisPlatform();
+		if (SpregEngine::IsOlderVersion(status.version, manifest.spreg)) {
+			if (artifact) {
+				m_spreg_status->SetLabel(wxString::Format(
+					_("spreg %s ready; %s is available"), status.version, manifest.spreg));
+				m_install_spreg_btn->SetLabel(_("Update Spreg"));
+				m_install_spreg_btn->Show();
+				m_install_spreg_btn->Enable(true);
+			} else {
+				m_spreg_status->SetLabel(wxString::Format(
+					_("spreg %s ready; this GeoDa ships %s, but no engine is "
+					  "published for %s yet"),
+					status.version, manifest.spreg, SpregEngine::PlatformKey()));
+				m_install_spreg_btn->Hide();
+			}
+		} else {
+			m_spreg_status->SetLabel(wxString::Format(_("spreg %s ready"), status.version));
+			m_install_spreg_btn->SetLabel(_("Install Spreg"));
+			m_install_spreg_btn->Hide();
+		}
 		WrapSpregStatus();
-		m_install_spreg_btn->Hide();
 		// The model list costs a Python start, so it is fetched once the dialog
 		// is up rather than while it is being built - otherwise opening the
 		// dialog waits for the interpreter.  On everything but the first time
 		// it comes out of the engine's own cache and is there at once.
 		if (m_spreg_model_choice) {
+			// the list is rebuilt below and will show "use the models below",
+			// so let go of the engine model and its controls with it
+			ResetSpregModel();
 			m_spreg_model_choice->Clear();
 			m_spreg_model_choice->Append(_("- looking for the engine's models -"));
 			m_spreg_model_choice->SetSelection(0);
@@ -487,6 +511,7 @@ void RegressionDlg::RefreshSpregState()
 			? _("Regimes, spatial Durbin, GMM/IV and probit models need this")
 			: _("The advanced models are not available in this build"));
 		WrapSpregStatus();
+		m_install_spreg_btn->SetLabel(_("Install Spreg"));
 		m_install_spreg_btn->Show();
 		m_install_spreg_btn->Enable(have_manifest);
 		if (m_spreg_model_choice) {
@@ -495,8 +520,7 @@ void RegressionDlg::RefreshSpregState()
 			m_spreg_model_choice->SetSelection(0);
 			m_spreg_model_choice->Enable(false);
 		}
-		m_spreg_model = wxEmptyString;
-		EnableNativeModels(true);
+		ResetSpregModel();
 	}
 	m_spreg_status->GetParent()->Layout();
 }
@@ -755,12 +779,27 @@ void RegressionDlg::FillSpregVariables(wxWindow* parent)
 	(void) parent;
 }
 
+void RegressionDlg::ResetSpregModel()
+{
+	m_spreg_model = wxEmptyString;
+	if (m_spreg_model_choice) m_spreg_model_choice->SetSelection(0);
+	EnableNativeModels(true);
+	// the rows that only exist for a chosen engine model go with it
+	wxSizer* page_sizer = m_spreg_page ? m_spreg_page->GetSizer() : NULL;
+	if (page_sizer) {
+		if (m_spreg_regime_row) page_sizer->Show(m_spreg_regime_row, false);
+		if (m_spreg_endog_row) page_sizer->Show(m_spreg_endog_row, false);
+		if (m_spreg_coords_row) page_sizer->Show(m_spreg_coords_row, false);
+		if (m_spreg_options_row) page_sizer->Show(m_spreg_options_row, false);
+	}
+	if (m_spreg_page) m_spreg_page->Layout();
+}
+
 void RegressionDlg::OnSpregModelSelected(wxCommandEvent& WXUNUSED(event))
 {
 	const int selection = m_spreg_model_choice ? m_spreg_model_choice->GetSelection() : 0;
 	if (selection <= 0 || selection - 1 >= static_cast<int>(m_spreg_models.size())) {
-		m_spreg_model = wxEmptyString;
-		EnableNativeModels(true);
+		ResetSpregModel();
 		if (m_spreg_status) {
 			m_spreg_status->SetLabel(m_spreg_installed
 				? wxString(_("the models above are GeoDa's own")) : wxString());
