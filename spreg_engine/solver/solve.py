@@ -422,6 +422,90 @@ def run_job(jobdir: str, log: Log) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     except ValueError as exc:
         raise ProtocolError(str(exc))
 
+    # slx_vars arrives as text from the dialog.  The dialog sends the selected
+    # covariate columns by position ("cols:0,2"): a time-variant variable
+    # contributes separate columns with the same job name ("GDP" for both
+    # "GDP (2000)" and "GDP (2010)"), and a name may contain a comma, so names
+    # cannot identify a column.  "vars:" (a comma-separated list of names) is
+    # kept for API clients, as are the old "all"/"none" keywords.
+    slx_vars = kwargs.get("slx_vars")
+    if isinstance(slx_vars, str):
+        chosen_positions: Optional[List[int]] = None
+        chosen: List[str] = []
+        if slx_vars.startswith("cols:"):
+            chosen_positions = []
+            for item in slx_vars[5:].split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                try:
+                    position = int(item)
+                except ValueError:
+                    raise ProtocolError("slx_vars column list is not a list of "
+                                        "integer positions: %r" % slx_vars)
+                if position < 0 or position >= len(data["x_names"]):
+                    raise ProtocolError(
+                        "slx_vars column position %d is out of range (the model "
+                        "has %d covariate(s))" % (position, len(data["x_names"])))
+                chosen_positions.append(position)
+            is_none = not chosen_positions
+            is_all = False
+        elif slx_vars.startswith("vars:"):
+            # the chosen column names explicitly; nothing after the prefix means
+            # none of them.  A name is a name, so a covariate called "all" or
+            # "none" is never taken for a keyword.
+            chosen = [name.strip() for name in slx_vars[5:].split(",") if name.strip()]
+            is_none = not chosen
+            is_all = False
+        else:
+            # an API client may still send the old keywords or a bare list
+            chosen = [name.strip() for name in slx_vars.split(",") if name.strip()]
+            names_lower = {name.lower() for name in data["x_names"]}
+            keyword = chosen[0].lower() if len(chosen) == 1 else ""
+            is_none = keyword == "none" and keyword not in names_lower
+            is_all = keyword == "all" and keyword not in names_lower
+        if is_none:
+            # no lagged covariate: leave SLX out rather than handing spreg an
+            # empty block
+            kwargs.pop("slx_vars", None)
+            kwargs.pop("slx_lags", None)
+            warnings.append("SLX variables: none selected, so no covariate is "
+                            "lagged")
+        elif not is_all:
+            # spreg drops a covariate that is constant before it applies
+            # slx_vars, so the mask has to be built over the columns that
+            # survive that drop, or spreg reports a length mismatch
+            diffs = np.ptp(np.asarray(data["x"]), axis=0)
+            keep = [bool(d > 0) for d in diffs]
+            if chosen_positions is not None:
+                chosen_set = set(chosen_positions)
+                dropped = [data["x_names"][i] for i in sorted(chosen_set)
+                           if not keep[i]]
+                kwargs["slx_vars"] = [i in chosen_set
+                                      for i, k in enumerate(keep) if k]
+            else:
+                # an exact name match wins over the case-insensitive fallback,
+                # so covariates that differ only in case stay distinct
+                by_lower = {}
+                for name in data["x_names"]:
+                    by_lower.setdefault(name.lower(), name)
+                chosen = [name if name in data["x_names"]
+                          else by_lower.get(name.lower(), name) for name in chosen]
+                unknown = [name for name in chosen if name not in data["x_names"]]
+                if unknown:
+                    raise ProtocolError("slx_vars names variable(s) that are not "
+                                        "covariates: %s" % ", ".join(unknown))
+                dropped = [name for name, k in zip(data["x_names"], keep)
+                           if not k and name in chosen]
+                kept_names = [name for name, k in zip(data["x_names"], keep) if k]
+                kwargs["slx_vars"] = [name in chosen for name in kept_names]
+            if dropped:
+                warnings.append("constant covariate(s) ignored for SLX: %s"
+                                % ", ".join(dropped))
+            if not kwargs.get("slx_lags"):
+                warnings.append("SLX variables were selected but 'SLX lags of X' "
+                                "is 0, so no lagged covariate was added")
+
     # Two options only mean something inside another block of tests.  spreg
     # silently computes neither in that case, so say so rather than return a
     # report that looks as if the test had been run.
