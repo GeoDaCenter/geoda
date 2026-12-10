@@ -67,30 +67,41 @@ jobs:
         run: |
           # wxWidgets, Boost and Eigen come from Homebrew.
           brew install --quiet wxwidgets boost eigen
-          # Since December 2026 Homebrew publishes no Intel (x86_64) bottle
-          # for gdal. A plain `brew install gdal` on macos-15-intel therefore
-          # falls back to a source build, and resolving that build's
-          # dependencies fails because gdal's `ant` build dependency needs
-          # `openjdk`, which is arm64-only:
-          #
+          # GDAL: since December 2026 Homebrew publishes no Intel (x86_64)
+          # bottle for gdal, and its source build needs `ant`, whose `openjdk`
+          # dependency is arm64-only:
           #   openjdk: The arm64 architecture is required for this software.
           #   An unsatisfied requirement failed this build.
-          #
-          # gdal's runtime dependencies are already on the image, and its
-          # install step is plain CMake (ant is not used for the build), so
-          # build gdal itself without resolving the dependency graph. The
-          # build tools it needs are installed explicitly first. On arm64 the
-          # normal install is used.
-          brew install --quiet gdal || {
-            echo "::warning::brew gdal install failed; building gdal from source without dependency resolution"
-            brew install --quiet swig python-setuptools || true
-            brew install --quiet --ignore-dependencies gdal
-          }
-          gdal-config --version
+          # Homebrew has ended Intel macOS support (Tier 3); conda-forge still
+          # ships osx-64. Use its libgdal-core-devel (headers, gdal-config and
+          # libgdal.dylib). arm64 keeps the normal Homebrew install.
+          GDAL_PREFIX=""
+          if [ "$GEODA_ARCH" = "x86_64" ]; then
+            export MAMBA_ROOT_PREFIX="$RUNNER_TEMP/micromamba-root"
+            mkdir -p "$RUNNER_TEMP/micromamba"
+            curl -Ls https://micro.mamba.pm/api/micromamba/osx-64/latest \
+              | tar -xj -C "$RUNNER_TEMP/micromamba" bin/micromamba
+            "$RUNNER_TEMP/micromamba/bin/micromamba" create -y -q \
+              -p "$RUNNER_TEMP/gdal" -c conda-forge libgdal-core-devel
+            GDAL_PREFIX="$RUNNER_TEMP/gdal"
+            echo "GEODA_GDAL_PREFIX=$GDAL_PREFIX" >> "$GITHUB_ENV"
+          else
+            brew install --quiet gdal
+          fi
+          if [ -n "$GDAL_PREFIX" ]; then
+            "$GDAL_PREFIX/bin/gdal-config" --version
+          else
+            gdal-config --version
+          fi
 
       - name: Build GeoDa
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGEODA_USE_CLAPACK_EXTERNAL=ON
+          GDAL_ARGS=""
+          if [ -n "$GEODA_GDAL_PREFIX" ]; then
+            GDAL_ARGS="-DGDAL_INCLUDE_DIR=$GEODA_GDAL_PREFIX/include -DGDAL_LIBRARY=$GEODA_GDAL_PREFIX/lib/libgdal.dylib"
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DGEODA_USE_CLAPACK_EXTERNAL=ON $GDAL_ARGS
           cmake --build build -j$(sysctl -n hw.ncpu)
 
       - name: Package DMG
