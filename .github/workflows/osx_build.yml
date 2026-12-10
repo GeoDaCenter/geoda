@@ -10,10 +10,13 @@ on:
     tags: ['v*']
     paths-ignore:
       - '**/README.md'
-  # Stop checking osx build on pull request, one has to check is manually
+  # Run on pull requests targeting master so macOS builds are checked
+  # automatically, like the other build workflows. Can still be triggered
+  # manually via workflow_dispatch.
   pull_request:
-    branches-ignore:
-      - master
+    branches: [master]
+    paths-ignore:
+      - '**/README.md'
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
@@ -39,11 +42,11 @@ jobs:
           - distro: 'macos-15'
             pre: 'arm64'
     env:
-      GEODA_VER: '1.22.0'
+      GEODA_VER: '1.22.2'
       GEODA_ARCH: ${{ matrix.pre }}
-      # Exposed via env so it can be tested in step `if` conditions (the
-      # secrets context is not available there). Empty on forks/PRs.
-      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      # Empty on pull requests from forks (secrets are not passed there);
+      # used to skip codesigning so the build still verifies.
+      HAS_MACOS_CERT: ${{ secrets.MACOS_CERTIFICATE != '' }}
 
     # Steps represent a sequence of tasks that will be executed as part of the job
 
@@ -52,8 +55,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install application certificate
-        # Skip on forks / PRs where the signing certificate secret is absent.
-        if: ${{ env.MACOS_CERTIFICATE != '' }}
+        if: env.HAS_MACOS_CERT == 'true'
         uses: apple-actions/import-codesign-certs@v2
         with:
           keychain: ${{ github.run_id }}
@@ -76,28 +78,41 @@ jobs:
           # create-dmg expects the app at BuildTools/macosx/build/GeoDa.app
           mkdir -p BuildTools/macosx/build
           cp -R build/bin/GeoDa.app BuildTools/macosx/build/
-          # Codesign only when the signing certificate is available (upstream
-          # repo); forks / PRs skip signing so the build can still be verified.
-          if [ -n "${{ env.MACOS_CERTIFICATE }}" ]; then
-            # The import-codesign-certs action puts the cert in a keychain
-            # named after the run id but does not make it the default; point
-            # codesign at it explicitly.
+          APP=BuildTools/macosx/build/GeoDa.app
+          CODESIGN_ID="Developer ID Application: Geodapress LLC (26M5NG43GP)"
+          # The import-codesign-certs action puts the cert in a keychain named
+          # after the run id but does not make it the default; point codesign
+          # at it explicitly. find-identity -v only lists non-expired
+          # identities, so an expired certificate falls back to ad-hoc signing
+          # instead of failing the build.
+          SIGN_IDENTITY=""
+          if [ "$HAS_MACOS_CERT" = "true" ]; then
             security default-keychain -s "${{ github.run_id }}.keychain"
             security unlock-keychain -p "${{ github.run_id }}" "${{ github.run_id }}.keychain"
-            # Skip signing when the identity is not usable (e.g. an expired
-            # certificate on a fork); the build is still verified, just
-            # unsigned. find-identity -v only lists non-expired identities.
             if security find-identity -v -p codesigning "${{ github.run_id }}.keychain" | grep -q "Developer ID Application: Geodapress LLC"; then
-              # bundle_dylibs.py (CMake POST_BUILD) ad-hoc signs each bundled
-              # dylib so the app launches; re-sign them with the Developer ID
-              # so the bundle seals correctly for notarization.
-              for dylib in BuildTools/macosx/build/GeoDa.app/Contents/Frameworks/*.dylib; do
-                codesign --force --timestamp -o runtime -s "Developer ID Application: Geodapress LLC (26M5NG43GP)" "$dylib"
-              done
-              codesign --force --timestamp -o runtime -s "Developer ID Application: Geodapress LLC (26M5NG43GP)" BuildTools/macosx/build/GeoDa.app
-            else
-              echo "::warning::Signing identity not found (certificate may be expired); skipping codesign."
+              SIGN_IDENTITY="$CODESIGN_ID"
             fi
+          fi
+          # Every signing call goes through codesign_utils.py, which retries
+          # the "A timestamp was expected but was not found" failure: signing
+          # asks Apple's timestamp server about each of the ~200 bundled
+          # dylibs and those requests intermittently time out, which used to
+          # leave a dylib unsigned and fail the bundle seal. Sign every
+          # bundled dylib first, then the app, so the bundle seals correctly.
+          #
+          # Without a certificate, sign ad-hoc rather than not at all: an
+          # unsigned bundle around the ad-hoc signed arm64 executable makes
+          # macOS report "GeoDa is damaged", while an ad-hoc signed bundle
+          # still opens once the quarantine flag is cleared.
+          if [ -n "$SIGN_IDENTITY" ]; then
+            python3 BuildTools/macosx/codesign_utils.py --identity "$SIGN_IDENTITY" \
+              --frameworks "$APP/Contents/Frameworks"
+            python3 BuildTools/macosx/codesign_utils.py --identity "$SIGN_IDENTITY" "$APP"
+          else
+            echo "::warning::Signing identity not available; ad-hoc signing the bundle."
+            python3 BuildTools/macosx/codesign_utils.py --adhoc \
+              --frameworks "$APP/Contents/Frameworks"
+            python3 BuildTools/macosx/codesign_utils.py --adhoc "$APP"
           fi
           VER_MAJOR=$(grep "const int version_major" version.h | sed -e 's/.*const int version_major = \([0-9]*\);.*/\1/')
           VER_MINOR=$(grep "const int version_minor" version.h | sed -e 's/.*const int version_minor = \([0-9]*\);.*/\1/')
@@ -106,28 +121,25 @@ jobs:
           echo $GEODA_VERSION
           cd BuildTools/macosx/create-dmg
           ./geoda.sh $GEODA_VERSION
-          if [ -n "${{ env.MACOS_CERTIFICATE }}" ]; then
-            if security find-identity -v -p codesigning "${{ github.run_id }}.keychain" | grep -q "Developer ID Application: Geodapress LLC"; then
-              codesign --timestamp -s "Developer ID Application: Geodapress LLC (26M5NG43GP)" -i edu.uchicago.spatial GeoDa$GEODA_VERSION-Installer.dmg
-            fi
+          if [ -n "$SIGN_IDENTITY" ]; then
+            # Sign the DMG through the helper so a transient timestamp-server
+            # timeout is retried instead of failing the job one step later.
+            python3 ../codesign_utils.py --dmg \
+              --identity "$SIGN_IDENTITY" \
+              -i edu.uchicago.spatial \
+              "GeoDa$GEODA_VERSION-Installer.dmg"
           fi
 
       - name: Notarize DMG
-        # Best-effort: notarization is an Apple service interaction that can
-        # fail for reasons outside the build (e.g. a revoked certificate on a
-        # fork, or Apple-side rejection). The build, DMG creation and codesign
-        # are the actual verification; a notarization rejection must not turn
-        # the check red.
-        continue-on-error: true
         run: |
           cd BuildTools/macosx/create-dmg
           DMG_FILE="GeoDa${{ env.GEODA_VER }}-${{ env.GEODA_ARCH }}-Installer.dmg"
 
-          # Notarization requires a signed DMG; skip when the signing identity
-          # is not usable (e.g. an expired certificate on a fork), matching the
-          # codesign guard in the Package DMG step.
-          if [ -n "${{ env.MACOS_CERTIFICATE }}" ] && ! security find-identity -v -p codesigning "${{ github.run_id }}.keychain" | grep -q "Developer ID Application: Geodapress LLC"; then
-            echo "Signing identity not usable; skipping notarization"
+          # Notarization requires a Developer ID signed DMG; skip on fork PRs
+          # and when the certificate is not usable (e.g. expired), matching
+          # the codesign guard in the Package DMG step.
+          if [ "$HAS_MACOS_CERT" != "true" ] || ! security find-identity -v -p codesigning "${{ github.run_id }}.keychain" | grep -q "Developer ID Application: Geodapress LLC"; then
+            echo "Signing identity not available; skipping notarization"
             exit 0
           fi
 

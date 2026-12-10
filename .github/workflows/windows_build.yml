@@ -165,14 +165,20 @@ jobs:
             echo ERROR: cl.exe, link.exe, nmake.exe or rc.exe is missing from PATH.
             exit /b 1
           )
-          rem Parenthesize the echo so the space before ">>" is not written
-          rem into the value. A trailing space on the last LIB entry makes the
-          rem linker look for "...\um\x86 " and fail with LNK1181.
-          (echo VSPATH=%VSPATH%)>>"%GITHUB_ENV%"
-          (echo PATH=%PATH%)>>"%GITHUB_ENV%"
-          (echo INCLUDE=%INCLUDE%)>>"%GITHUB_ENV%"
-          (echo LIB=%LIB%)>>"%GITHUB_ENV%"
-          (echo LIBPATH=%LIBPATH%)>>"%GITHUB_ENV%"
+          rem Write the environment to %GITHUB_ENV% without wrapping echo in
+          rem a parenthesized block. cmd expands %PATH% before parsing the
+          rem block, and VsDevCmd's PATH contains
+          rem "C:\Program Files (x86)\Windows Kits\...". The ")" inside that
+          rem path closes the block early, so the rest of the path is parsed
+          rem as a command and cmd dies with
+          rem   "\Windows was unexpected at this time."
+          rem Redirecting first (>>file echo ...) has neither problem: the
+          rem value is written verbatim and no block is opened.
+          >>"%GITHUB_ENV%" echo VSPATH=%VSPATH%
+          >>"%GITHUB_ENV%" echo PATH=%PATH%
+          >>"%GITHUB_ENV%" echo INCLUDE=%INCLUDE%
+          >>"%GITHUB_ENV%" echo LIB=%LIB%
+          >>"%GITHUB_ENV%" echo LIBPATH=%LIBPATH%
 
       # VsDevCmd on the windows-2022 image emits Windows SDK paths with
       # doubled separators (e.g. ...\10\\lib\\...\\um\\x86) and can leave a
@@ -223,11 +229,14 @@ jobs:
           # is in the key so bumping the pin invalidates the cache.
           key: ${{ runner.os }}-${{ matrix.platform }}-deps-cache-${{ hashFiles('BuildTools/windows/deps.md') }}-${{ env.VCPKG_COMMIT }}
 
-      # Install innosetup
+      # Install innosetup. Pin the compiler: RedirectionGuard (used by all
+      # installers) needs Inno Setup 6.7.0+, and the recursive-removal design
+      # of the .iss scripts depends on DelTree not descending into reparse
+      # points.
       - name: Install innosetup
         uses: crazy-max/ghaction-chocolatey@v3
         with:
-          args: install innosetup --no-progress
+          args: install innosetup --version=6.7.1 --allow-downgrade --no-progress
 
       # Create Deps
       - if: steps.cache.outputs.cache-hit != 'true'
@@ -595,19 +604,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             Write-Warning "Failed to update installer version numbers, continuing with build..."
           }
+          # Invoke the pinned compiler by absolute path so a side-by-side Inno
+          # Setup on PATH cannot shadow it.
+          $ISCC = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $ISCC)) {
+            throw "Pinned Inno Setup compiler not found: $ISCC"
+          }
           if($env:platform -eq "x86")
           {
-            ISCC.exe /q installer\32bit\GeoDa.iss
-            ISCC.exe /q installer\32bit\GeoDa-win7+.iss
+            & $ISCC /q installer\32bit\GeoDa.iss
+            & $ISCC /q installer\32bit\GeoDa-win7+.iss
           }
           elseif($env:platform -eq "arm64")
           {
-            ISCC.exe /q installer\arm64\GeoDa.iss
+            & $ISCC /q installer\arm64\GeoDa.iss
           }
           else
           {
-            ISCC.exe /q installer\64bit\GeoDa.iss
-            ISCC.exe /q installer\64bit\GeoDa-win7+.iss
+            & $ISCC /q installer\64bit\GeoDa.iss
+            & $ISCC /q installer\64bit\GeoDa-win7+.iss
           }
 
       - uses: actions/upload-artifact@v4
