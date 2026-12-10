@@ -27,6 +27,9 @@ jobs:
     if: ${{ !contains(github.event.head_commit.message, '[ci skip]') && !contains(github.event.head_commit.message, '[skip ci]') }}
 
     strategy:
+      # Let every architecture finish: the three legs take ~1.5h each and one
+      # architecture's failure should not cancel the others' results.
+      fail-fast: false
       matrix:
         include:
           - VS_VERSION: Visual Studio 17
@@ -271,7 +274,20 @@ jobs:
             $vsDevCmd = if ($env:VSPATH) { "$env:VSPATH\Common7\Tools\VsDevCmd.bat" } else { "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" }
             cmd /c "call `"$vsDevCmd`" -arch=$env:ARCHITECTURE >nul 2>&1 && set" | ForEach-Object {
               if ($_ -match '^([^=]+)=(.*)$') {
-                Set-Item -Path "Env:$($matches[1])" -Value $matches[2]
+                # Take INCLUDE/LIB/LIBPATH (and the SDK variables) from
+                # VsDevCmd, but keep PATH from "Set compiler environment".
+                # That step put the *target* toolset first and, for the arm64
+                # cross build, the x64 Windows SDK tools before the arm64 ones;
+                # VsDevCmd's own PATH has the arm64 SDK first, and an arm64
+                # rc.exe/mt.exe cannot run on the x64 runner:
+                #   NMAKE : fatal error U1045: spawn failed for
+                #   '...\Windows Kits\10\bin\...\arm64\rc.EXE' ...
+                #   LINK : fatal error LNK1158: cannot run 'mt.exe'
+                # Importing PATH here overwrote that ordering and broke the
+                # arm64 wxWidgets build.
+                if ($matches[1] -ne 'PATH') {
+                  Set-Item -Path "Env:$($matches[1])" -Value $matches[2]
+                }
               }
             }
           }
