@@ -423,9 +423,26 @@ jobs:
             Invoke-WebRequest "https://archives.boost.io/release/1.88.0/source/boost_1_88_0.zip" -OutFile "boost_1_88_0.zip"
             7z x boost_1_88_0.zip
             Push-Location boost_1_88_0
+            # bootstrap.bat compiles b2.exe with the first cl.exe on PATH.
+            # Here that is the ARM64 cross compiler, so b2.exe came out as an
+            # ARM64 executable and could not run on the x64 runner:
+            #   This version of ...\b2.exe is not compatible with the version
+            #   of Windows you're running.
+            # Build b2 with the host x64 toolset, then restore PATH so b2
+            # compiles the libraries with the ARM64 cross compiler.
+            $hostBin = Get-ChildItem "$env:VSPATH\VC\Tools\MSVC\*\bin\HostX64\x64\cl.exe" |
+              Sort-Object FullName | Select-Object -Last 1 | Split-Path
+            $savedPath = $env:PATH
+            $env:PATH = "$hostBin;$savedPath"
             cmd /c "bootstrap.bat"
+            if ($LASTEXITCODE -ne 0) { throw "Boost bootstrap failed (exit $LASTEXITCODE)" }
+            $env:PATH = $savedPath
             cmd /c "b2.exe -j12 toolset=msvc architecture=arm address-model=64 abi=ms pch=off --without-mpi --without-graph_parallel install --prefix=..\boost"
+            if ($LASTEXITCODE -ne 0) { throw "Boost b2 install failed (exit $LASTEXITCODE)" }
             Pop-Location
+            if (-not (Test-Path "boost\include\boost-1_88\boost")) {
+              throw "Boost install did not produce include\boost-1_88\boost"
+            }
             Copy-Item -Path "boost\include\boost-1_88\boost" -Destination "boost\include\boost" -Recurse -Force
             Remove-Item -Path "boost\include\boost-1_88" -Recurse -Force
           }
@@ -576,7 +593,12 @@ jobs:
             -DCURL_LIBRARY="$env:GDA_PATH\vcpkg\installed\$env:VCPKG_TRIPLET\lib\libcurl.lib" `
             -DZLIB_INCLUDE_DIR="$env:GDA_PATH\vcpkg\installed\$env:VCPKG_TRIPLET\include" `
             -DZLIB_LIBRARY="$env:GDA_PATH\vcpkg\installed\$env:VCPKG_TRIPLET\lib\zlib.lib"
+          # Native exit codes do not stop the script ($ErrorActionPreference is
+          # 'continue' above), so fail here instead of cascading into
+          # "ALL_BUILD.vcxproj does not exist" and an installer error.
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build $env:GITHUB_WORKSPACE\build --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # The InnoSetup scripts (installer\{32,64}bit\*.iss) reference the exe
           # at ..\..\Release\GeoDa.exe (the legacy GNUmake/MSVC output location).
           # The CMake build emits to build\bin\Release\GeoDa.exe
