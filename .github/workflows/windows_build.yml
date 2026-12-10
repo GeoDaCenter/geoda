@@ -430,20 +430,16 @@ jobs:
             #   of Windows you're running.
             # Build b2 with the host x64 toolset, then restore PATH so b2
             # compiles the libraries with the ARM64 cross compiler.
-            $hostCl = Get-ChildItem "$env:VSPATH\VC\Tools\MSVC\*\bin\HostX64\x64\cl.exe" |
-              Sort-Object FullName | Select-Object -Last 1
-            if (-not $hostCl) { throw "No host x64 cl.exe found under $env:VSPATH" }
-            # Use DirectoryName, not Split-Path: Split-Path of a FileInfo
-            # returns the provider-qualified path
-            # ("Microsoft.PowerShell.Core\FileSystem::C:\..."), which is not
-            # a usable PATH entry and left the arm64 cross compiler first.
-            $hostBin = $hostCl.DirectoryName
-            Write-Output "Boost bootstrap host toolset: $hostBin"
-            $savedPath = $env:PATH
-            $env:PATH = "$hostBin;$savedPath"
-            cmd /c "bootstrap.bat"
+            # bootstrap.bat compiles and links b2.exe with the compiler and
+            # LIB/INCLUDE of the current environment. Ours is the ARM64 cross
+            # environment, so b2.exe either came out ARM64 (unusable on the x64
+            # runner) or, with only PATH adjusted, failed to link against the
+            # ARM64 libraries (LNK1120: 169 unresolved externals). Run the
+            # bootstrap inside a child cmd that has the full x64 VsDevCmd
+            # environment; the parent ARM64 environment is untouched, so the
+            # b2 run below still builds ARM64 libraries.
+            cmd /c "call `"$vsDevCmd`" -arch=x64 >nul 2>&1 && bootstrap.bat"
             if ($LASTEXITCODE -ne 0) { throw "Boost bootstrap failed (exit $LASTEXITCODE)" }
-            $env:PATH = $savedPath
             # Only the libraries CMakeLists.txt links; building all of Boost
             # takes far longer and is not needed.
             cmd /c "b2.exe -j12 toolset=msvc architecture=arm address-model=64 abi=ms pch=off --with-atomic --with-chrono --with-date_time --with-regex --with-system --with-thread install --prefix=..\boost"
