@@ -65,8 +65,19 @@ jobs:
 
       - name: Install dependencies
         run: |
-          brew install --quiet wxwidgets gdal boost eigen
-          # CLAPACK is built from source by CMake (GEODA_USE_CLAPACK_EXTERNAL=ON)
+          # wxWidgets, Boost and Eigen come from Homebrew.
+          brew install --quiet wxwidgets boost eigen
+          # GDAL is preinstalled on the runner image and is what master's
+          # workflow uses too. Install it best-effort: since December 2026
+          # Homebrew publishes no Intel (x86_64) bottle for gdal, so on
+          # macos-15-intel brew falls back to a source build whose `ant`
+          # build dependency needs `openjdk`, which is arm64-only
+          # ("openjdk: The arm64 architecture is required for this
+          # software."). The image's GDAL headers and libraries are
+          # sufficient for the CMake build.
+          brew install --quiet gdal || \
+            echo "::warning::brew could not install gdal; using the runner image's GDAL"
+          gdal-config --version
 
       - name: Build GeoDa
         run: |
