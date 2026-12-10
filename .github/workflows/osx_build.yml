@@ -67,16 +67,25 @@ jobs:
         run: |
           # wxWidgets, Boost and Eigen come from Homebrew.
           brew install --quiet wxwidgets boost eigen
-          # GDAL is preinstalled on the runner image and is what master's
-          # workflow uses too. Install it best-effort: since December 2026
-          # Homebrew publishes no Intel (x86_64) bottle for gdal, so on
-          # macos-15-intel brew falls back to a source build whose `ant`
-          # build dependency needs `openjdk`, which is arm64-only
-          # ("openjdk: The arm64 architecture is required for this
-          # software."). The image's GDAL headers and libraries are
-          # sufficient for the CMake build.
-          brew install --quiet gdal || \
-            echo "::warning::brew could not install gdal; using the runner image's GDAL"
+          # Since December 2026 Homebrew publishes no Intel (x86_64) bottle
+          # for gdal. A plain `brew install gdal` on macos-15-intel therefore
+          # falls back to a source build, and resolving that build's
+          # dependencies fails because gdal's `ant` build dependency needs
+          # `openjdk`, which is arm64-only:
+          #
+          #   openjdk: The arm64 architecture is required for this software.
+          #   An unsatisfied requirement failed this build.
+          #
+          # gdal's runtime dependencies are already on the image, and its
+          # install step is plain CMake (ant is not used for the build), so
+          # build gdal itself without resolving the dependency graph. The
+          # build tools it needs are installed explicitly first. On arm64 the
+          # normal install is used.
+          brew install --quiet gdal || {
+            echo "::warning::brew gdal install failed; building gdal from source without dependency resolution"
+            brew install --quiet swig python-setuptools || true
+            brew install --quiet --ignore-dependencies gdal
+          }
           gdal-config --version
 
       - name: Build GeoDa
