@@ -575,6 +575,13 @@ jobs:
           # toolchain's special Boost branch is skipped and find_package(Boost)
           # falls through to the classic FindBoost module using
           # -DBoost_ROOT/-DBoost_LIBRARY_DIR/-DBoost_COMPILER below.
+          # Boost_NO_BOOST_CMAKE forces module mode even for the arm64 Boost
+          # 1.88 install, which ships its own lib/cmake/Boost-1.88.0/
+          # BoostConfig.cmake. That config records the as-installed header
+          # directory include/boost-1_88, which the Create Dependencies step
+          # relocates to include/boost, so config mode fails with
+          # "Imported target Boost::thread includes non-existent path".
+          # Module mode finds include/boost and the -a64 libraries directly.
           # This runs in the always-executed Build GeoDa step (Create
           # Dependencies is skipped on a deps cache hit).
           Remove-Item -Recurse -Force "$env:GDA_PATH\vcpkg\installed\$env:VCPKG_TRIPLET\share\boost" -ErrorAction SilentlyContinue
@@ -589,6 +596,7 @@ jobs:
             -DBoost_ROOT="$env:GDA_PATH\temp\boost" `
             -DBoost_LIBRARY_DIR="$env:BOOST_LIB" `
             -DBoost_COMPILER="$env:BOOST_COMPILER" `
+            -DBoost_NO_BOOST_CMAKE=ON `
             -DEIGEN3_INCLUDE_DIR="$env:GDA_PATH\temp\eigen3" `
             -DOpenCL_INCLUDE_DIR="$env:OPENCL_INCLUDE" `
             -DOpenCL_LIBRARY="$env:OPENCL_LIB" `
