@@ -60,7 +60,7 @@ Source: "..\..\..\CommonDistFiles\cache.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.json"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\web_plugins\*"; DestDir: "{app}\web_plugins"; Flags: recursesubdirs
-Source: "..\..\..\CommonDistFiles\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
+Source: "..\..\vcpkg\installed\arm64-windows\share\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
 
 Source: "VC_redist.arm64.exe"; DestDir: "{app}"; Flags: dontcopy
 ; GDAL and its runtime dependencies (gdal.dll, proj.dll, libcurl.dll, zlib1.dll,

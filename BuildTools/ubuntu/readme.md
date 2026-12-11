@@ -1,75 +1,38 @@
 **Build instructions**
 
-Please see .github/workflows/ubuntu1804_build.yml
+GeoDa builds with the root `CMakeLists.txt`. The Linux CI build is
+[`.github/workflows/appimage-build.yml`](../../.github/workflows/appimage-build.yml),
+which produces the portable AppImage:
 
-files:
+1. Install the system development packages (GDAL, Boost, Eigen, curl,
+   WebKitGTK) and build wxWidgets 3.2 from source, because the distro wx is
+   too old. The recipe is in `create_deps.sh` and is reproduced inline in the
+   workflow.
+2. Configure and build GeoDa:
 
-- build_bionic.sh
-- build_travis.sh
-- build_disco.sh
-- build_xenial.sh
-- create_deb.sh
+   ```bash
+   cmake -S . -B build -G Ninja \
+     -DCMAKE_BUILD_TYPE=Release \
+     -DGEODA_USE_CLAPACK_EXTERNAL=ON \
+     -DGEODA_PROJ_DATA_DIR=/usr/share/proj \
+     -DwxWidgets_ROOT_DIR="$PWD/BuildTools/ubuntu/libraries"
+   cmake --build build
+   ```
 
-(NOTE: other files are not used anymore)
+   `GEODA_PROJ_DATA_DIR` must be the `share/proj` directory of the PROJ
+   version that is linked; `BuildTools/verify_proj_db.py` checks the bundled
+   database.
+3. The AppImage script assembles `GeoDa.AppDir` from `build/bin` and
+   `/usr/share/{gdal,proj}`, then runs `linuxdeploy`/`appimagetool`.
 
+The AppImage is the Linux release artifact. The per-distro `.deb` packages
+and `ubuntu_build.yml` were removed with the legacy build.
 
-**OLD instructions**
+Files:
 
-*****************************************************************
-Build Instructions for GeoDa.  Current as of GeoDa 1.8.x 
-*****************************************************************
+- `create_deps.sh` — builds wxWidgets 3.2 from source (used by the AppImage
+  workflow).
+- `package/` — desktop file and icon used to assemble the AppImage.
+- `dep/` — vendored dependency sources kept for reference.
 
-Overview: We assume the build machine hosts a recently-installed
-clean OS.  This build guide contains notes on setting up the compile
-environment, obtaining the GeoDa source files and dependent libraries,
-compiling libraries and GeoDa, and finally packaging the program
-for distribution and installation.
-
-*******************************************************
-Building GeoDa for 32-bit Ubuntu 12.04 or later 
-*******************************************************
-
-NOTE: This is just basic placeholder for now!  Not currently complete.
-
-Build machine assumptions:
-- clean Ubuntu 32-bit installation with all OS updates
-
-1. Install C++ developer tools along with command-line subversion
-
-2. Use Git to check out GeoDa trunk:
- - From user's home directory: ~/
- - git clone https://github.com/GeoDaCenter/geoda.git
- 
-3. cd to ~/geoda/BuildTools/ubuntu
-
-4. run ./build.sh to download and build GeoDa and everything it depends upon
---you need to manually build ogr plugins (will do later)
-
-5. Package GeoDa for distribution / installation.
--- run create_deb.sh, you will find dep package geoda*.deb in current directory 
-
-
-*******************************************************
-Building GeoDa for 64-bit Ubuntu 12.04 or later
-*******************************************************
-
-NOTE: This is just basic placeholder for now!  Not currently complete.
-
-Build machine assumptions:
-- clean Ubuntu 64-bit installation with all OS updates
-
-1. Install C++ developer tools along with command-line subversion
-
-2. Use Git to check out GeoDa trunk:
- - From user's home directory: ~/
- - git clone https://github.com/GeoDaCenter/geoda.git
- 
-3. cd to ~/geoda/BuildTools/ubuntu
-
-4. run ./build_**version**.sh to download and build GeoDa and everything it depends upon
---you need to manually build ogr plugins.
-e.g. for ubuntu bionic versoin run ./build_bionic.sh
-
-5. Package GeoDa for distribution / installation.
--- run create_deb.sh, you will find dep package geoda*.deb in current directory 
-
+(NOTE: other old build scripts were removed with the GNUmake toolchain.)

@@ -116,6 +116,7 @@ jobs:
           export PATH="$GITHUB_WORKSPACE/BuildTools/ubuntu/libraries/bin:$PATH"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DGEODA_USE_CLAPACK_EXTERNAL=ON \
+            -DGEODA_PROJ_DATA_DIR=/usr/share/proj \
             -DwxWidgets_ROOT_DIR=$GITHUB_WORKSPACE/BuildTools/ubuntu/libraries
           cmake --build build
           # create_appimage.sh expects the binary + runtime data in BuildTools/ubuntu/build
@@ -187,6 +188,7 @@ jobs:
           # Bundle proj
           mkdir -p GeoDa.AppDir/usr/bin/proj
           cp -a /usr/share/proj/* GeoDa.AppDir/usr/bin/proj/
+          python3 BuildTools/verify_proj_db.py GeoDa.AppDir/usr/bin/proj/proj.db
 
           # Copy existing desktop file and modify for AppImage
           cp BuildTools/ubuntu/package/usr/share/applications/GeoDa.desktop GeoDa.AppDir/usr/share/applications/geoda.desktop

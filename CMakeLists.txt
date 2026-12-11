@@ -356,6 +356,50 @@ else()
   endif()
 endif()
 
+# PROJ data (proj.db, proj.ini and the datum grids) must come from the PROJ
+# version GeoDa actually links. PROJ 9 refuses a database written before the
+# DATABASE.LAYOUT.VERSION metadata existed, and the old checked-in
+# BuildTools/CommonDistFiles/proj copy is a PROJ <= 6.1 database. CI passes
+# the prefix's share/proj explicitly; for local builds, look next to the
+# libraries and package managers that are commonly used.
+set(GEODA_PROJ_DATA_DIR "" CACHE PATH
+  "Directory containing proj.db from the PROJ version GeoDa links (share/proj)")
+if(NOT GEODA_PROJ_DATA_DIR)
+  set(_geoda_proj_candidates)
+  if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+    list(APPEND _geoda_proj_candidates
+      "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/proj")
+  endif()
+  if(DEFINED ENV{VCPKG_ROOT} AND DEFINED VCPKG_TARGET_TRIPLET)
+    list(APPEND _geoda_proj_candidates
+      "$ENV{VCPKG_ROOT}/installed/${VCPKG_TARGET_TRIPLET}/share/proj")
+  endif()
+  if(DEFINED ENV{CONDA_PREFIX})
+    list(APPEND _geoda_proj_candidates "$ENV{CONDA_PREFIX}/share/proj")
+  endif()
+  if(APPLE)
+    list(APPEND _geoda_proj_candidates
+      /opt/homebrew/share/proj /usr/local/share/proj)
+  endif()
+  list(APPEND _geoda_proj_candidates /usr/share/proj /usr/local/share/proj)
+  foreach(_candidate ${_geoda_proj_candidates})
+    if(EXISTS "${_candidate}/proj.db")
+      set(GEODA_PROJ_DATA_DIR "${_candidate}" CACHE PATH "" FORCE)
+      break()
+    endif()
+  endforeach()
+endif()
+if(NOT GEODA_PROJ_DATA_DIR)
+  message(FATAL_ERROR
+    "Could not find the PROJ data directory (proj.db) that belongs to the "
+    "PROJ GeoDa links. Pass -DGEODA_PROJ_DATA_DIR=<prefix>/share/proj.")
+endif()
+if(NOT EXISTS "${GEODA_PROJ_DATA_DIR}/proj.db")
+  message(FATAL_ERROR
+    "GEODA_PROJ_DATA_DIR=${GEODA_PROJ_DATA_DIR} does not contain proj.db.")
+endif()
+message(STATUS "PROJ data: ${GEODA_PROJ_DATA_DIR}")
+
 # Create the destination directory first: `cmake -E copy_if_different` treats a
 # non-existent destination as a file path, so without this the first copy would
 # create a regular file named after the destination directory.
@@ -377,7 +421,7 @@ add_custom_command(TARGET geoda POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
     "${CMAKE_SOURCE_DIR}/BuildTools/CommonDistFiles/gdaldata" "${GEODA_RUNTIME_DEST}/${GEODA_GDALDATA_DIR}"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
-    "${CMAKE_SOURCE_DIR}/BuildTools/CommonDistFiles/proj" "${GEODA_RUNTIME_DEST}/proj"
+    "${GEODA_PROJ_DATA_DIR}" "${GEODA_RUNTIME_DEST}/proj"
   # The spreg engine manager reads the shipped manifest and runs the solver
   # from beside the binary (GenUtils::GetExeDir / GetResourceDir); the engine
   # archives themselves are downloaded on demand and live under

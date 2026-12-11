@@ -35,15 +35,22 @@ boost_thread, etc.). GeoDa links its own static Boost 1.75 (temp/boost,
 before configuring; with include/boost gone the vcpkg toolchain's special Boost
 branch is skipped and find_package(Boost) falls through to the classic
 FindBoost module using -DBoost_ROOT/-DBoost_LIBRARY_DIR/-DBoost_COMPILER=-vc142.
+ARM64 builds Boost 1.88 from source (the prebuilt libs are x86/x64 only), so
+it passes `-DBoost_COMPILER=-vc143` and `-DBoost_NO_BOOST_CMAKE=ON` (the 1.88
+install ships a BoostConfig.cmake that points at the pre-relocation header
+directory).
 
 Minimum OS: vcpkg builds with the VS2022 (v143) toolset targeting the current
 Windows SDK, so the bundled GDAL/Arrow/curl DLLs and GeoDa.exe require
-Windows 8.1 or newer -- the "win8+" installers (installer/*bit/GeoDa-win8+.iss)
-do NOT run on Windows 7.
+Windows 8.1 or newer. The installers keep the "win7+" name for release
+continuity (`installer/*bit/GeoDa-win7+.iss`), but they do NOT run on
+Windows 7.
 
 First cold build compiles the full GDAL dependency tree (geos, hdf5, netcdf,
 Arrow, ...) from source and can take 2-4h on a 2-core GitHub runner; warm runs
-restore the vcpkg tree and binary cache from actions/cache. The bundled
-CommonDistFiles/proj/proj.db is an older EPSG dataset (2019); the vcpkg-built
-PROJ reads it, but if PROJ ever complains about the database schema, regenerate
-it from the vcpkg proj data (installed/<triplet>/share/proj) or bump it.
+restore the vcpkg tree and binary cache from actions/cache. The PROJ database
+is bundled from the vcpkg PROJ that GDAL links
+(`installed/<triplet>/share/proj`): PROJ 9 refuses the old PROJ <= 6.1
+`proj.db` that used to live in `CommonDistFiles/proj` (removed). The Build
+GeoDa step passes `-DGEODA_PROJ_DATA_DIR` at that directory and
+`BuildTools/verify_proj_db.py` checks the staged database in CI.

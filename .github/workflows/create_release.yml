@@ -136,8 +136,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-Windows-x86-installer/GeoDa_1.22_x86_Setup.exe
-          asset_name: GeoDa-Windows-x86-installer.zip
+          asset_path: ./artifacts/GeoDa-Windows-x86-installer/GeoDa_${{ steps.get_version.outputs.version }}_x86_Setup.exe
+          asset_name: GeoDa_${{ steps.get_version.outputs.version }}_x86_Setup.exe
           asset_content_type: application/octet-stream
         continue-on-error: true
 
@@ -147,8 +147,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-Windows-x64-installer/GeoDa_1.22_x64_Setup.exe
-          asset_name: GeoDa-Windows-x64-installer.zip
+          asset_path: ./artifacts/GeoDa-Windows-x64-installer/GeoDa_${{ steps.get_version.outputs.version }}_x64_Setup.exe
+          asset_name: GeoDa_${{ steps.get_version.outputs.version }}_x64_Setup.exe
           asset_content_type: application/octet-stream
         continue-on-error: true
 

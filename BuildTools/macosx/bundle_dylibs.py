@@ -186,7 +186,10 @@ def sign_dylib(path, codesign_id):
     ident = codesign_id or "-"
     cmd = ["codesign", "--force", "--timestamp", "-o", "runtime", "-s", ident, path]
     if not codesign_id:
-        cmd = ["codesign", "--force", "--timestamp", "-s", ident, path]
+        # Ad-hoc signatures cannot carry a secure timestamp (and asking for
+        # one makes codesign fail); match codesign_utils.py, which omits
+        # --timestamp when signing ad-hoc.
+        cmd = ["codesign", "--force", "-s", ident, path]
     run(cmd)
 
 

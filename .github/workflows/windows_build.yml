@@ -605,7 +605,8 @@ jobs:
             -DCURL_INCLUDE_DIR="$env:GDA_PATH\vcpkg\installed\$env:VCPKG_TRIPLET\include" `
             -DCURL_LIBRARY="$env:GDA_PATH\vcpkg\installed\$env:VCPKG_TRIPLET\lib\libcurl.lib" `
             -DZLIB_INCLUDE_DIR="$env:GDA_PATH\vcpkg\installed\$env:VCPKG_TRIPLET\include" `
-            -DZLIB_LIBRARY="$env:GDA_PATH\vcpkg\installed\$env:VCPKG_TRIPLET\lib\zlib.lib"
+            -DZLIB_LIBRARY="$env:GDA_PATH\vcpkg\installed\$env:VCPKG_TRIPLET\lib\zlib.lib" `
+            -DGEODA_PROJ_DATA_DIR="$env:GDA_PATH\vcpkg\installed\$env:VCPKG_TRIPLET\share\proj"
           # Native exit codes do not stop the script ($ErrorActionPreference is
           # 'continue' above), so fail here instead of cascading into
           # "ALL_BUILD.vcxproj does not exist" and an installer error.
@@ -674,6 +675,36 @@ jobs:
           {
             & $ISCC /q installer\64bit\GeoDa.iss
             & $ISCC /q installer\64bit\GeoDa-win7+.iss
+          }
+
+      # PROJ 9 throws on a proj.db written before DATABASE.LAYOUT.VERSION
+      # existed. GeoDa points PROJ_LIB at the proj/ directory beside the exe,
+      # so verify both what CMake staged and what the installers package (they
+      # take share/proj from the same vcpkg tree).
+      - name: Verify bundled PROJ database
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vcpkgProj = "$env:GITHUB_WORKSPACE\BuildTools\windows\vcpkg\installed\$env:VCPKG_TRIPLET\share\proj"
+          python "$env:GITHUB_WORKSPACE\BuildTools\verify_proj_db.py" "$vcpkgProj\proj.db"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $stagedProj = "$env:GITHUB_WORKSPACE\build\bin\Release\proj"
+          python "$env:GITHUB_WORKSPACE\BuildTools\verify_proj_db.py" "$stagedProj\proj.db"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Read the staged database with the PROJ GeoDa links. The vcpkg tools
+          # are built for the target architecture, so the ARM64 projinfo cannot
+          # run on the x64 runner.
+          if ($env:platform -ne 'arm64') {
+            $projinfo = "$env:GITHUB_WORKSPACE\BuildTools\windows\vcpkg\installed\$env:VCPKG_TRIPLET\tools\proj\projinfo.exe"
+            if (Test-Path $projinfo) {
+              $env:PROJ_DATA = $stagedProj
+              $env:PROJ_LIB = $stagedProj
+              & $projinfo EPSG:4326 | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "projinfo failed against $stagedProj" }
+              Write-Output "projinfo read the staged PROJ database (EPSG:4326)"
+            } else {
+              Write-Output "projinfo.exe not installed; skipped the runtime PROJ check"
+            }
           }
 
       - uses: actions/upload-artifact@v4

@@ -76,6 +76,8 @@ jobs:
           # ships osx-64. Use its libgdal-core-devel (headers, gdal-config and
           # libgdal.dylib). arm64 keeps the normal Homebrew install.
           GDAL_PREFIX=""
+          PROJ_DATA_DIR=""
+          PROJ_BIN=""
           if [ "$GEODA_ARCH" = "x86_64" ]; then
             export MAMBA_ROOT_PREFIX="$RUNNER_TEMP/micromamba-root"
             mkdir -p "$RUNNER_TEMP/micromamba"
@@ -85,14 +87,26 @@ jobs:
               -p "$RUNNER_TEMP/gdal" -c conda-forge libgdal-core-devel
             GDAL_PREFIX="$RUNNER_TEMP/gdal"
             echo "GEODA_GDAL_PREFIX=$GDAL_PREFIX" >> "$GITHUB_ENV"
+            PROJ_DATA_DIR="$GDAL_PREFIX/share/proj"
+            PROJ_BIN="$GDAL_PREFIX/bin"
           else
             brew install --quiet gdal
+            PROJ_DATA_DIR="$(brew --prefix proj)/share/proj"
+            PROJ_BIN="$(brew --prefix proj)/bin"
           fi
           if [ -n "$GDAL_PREFIX" ]; then
             "$GDAL_PREFIX/bin/gdal-config" --version
           else
             gdal-config --version
           fi
+          # PROJ 9 throws on the old PROJ <= 6.1 database GeoDa used to ship;
+          # stage share/proj from the PROJ the build actually links.
+          if [ ! -f "$PROJ_DATA_DIR/proj.db" ]; then
+            echo "::error::No proj.db in $PROJ_DATA_DIR (the linked PROJ's share/proj)"
+            exit 1
+          fi
+          echo "GEODA_PROJ_DATA_DIR=$PROJ_DATA_DIR" >> "$GITHUB_ENV"
+          echo "GEODA_PROJ_BIN=$PROJ_BIN" >> "$GITHUB_ENV"
 
       - name: Build GeoDa
         run: |
@@ -101,8 +115,23 @@ jobs:
             GDAL_ARGS="-DGDAL_INCLUDE_DIR=$GEODA_GDAL_PREFIX/include -DGDAL_LIBRARY=$GEODA_GDAL_PREFIX/lib/libgdal.dylib"
           fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-            -DGEODA_USE_CLAPACK_EXTERNAL=ON $GDAL_ARGS
+            -DGEODA_USE_CLAPACK_EXTERNAL=ON \
+            -DGEODA_PROJ_DATA_DIR="$GEODA_PROJ_DATA_DIR" $GDAL_ARGS
           cmake --build build -j$(sysctl -n hw.ncpu)
+
+      - name: Verify bundled PROJ database
+        run: |
+          DB="build/bin/GeoDa.app/Contents/Resources/proj/proj.db"
+          python3 BuildTools/verify_proj_db.py "$DB"
+          # Read the bundled database with the PROJ GeoDa links: the same check
+          # the app's CRS code performs.
+          if [ -x "$GEODA_PROJ_BIN/projinfo" ]; then
+            PROJ_DATA="$(dirname "$DB")" PROJ_LIB="$(dirname "$DB")" \
+              "$GEODA_PROJ_BIN/projinfo" EPSG:4326 > /dev/null
+            echo "projinfo read the bundled PROJ database (EPSG:4326)"
+          else
+            echo "projinfo not found in $GEODA_PROJ_BIN; skipped the runtime PROJ check"
+          fi
 
       - name: Package DMG
         run: |
