@@ -18,9 +18,12 @@ cmake --build build -j"$(sysctl -n hw.ncpu)"
 
 `GEODA_PROJ_DATA_DIR` must point at the `share/proj` directory of the PROJ
 version GeoDa links (PROJ 9 rejects the old pre-6.2 `proj.db`). The build
-stages it into `build/bin/GeoDa.app/Contents/Resources/proj`, copies the
-non-system dylibs into `Contents/Frameworks`, and ad-hoc signs the bundle so
-it runs locally. `BuildTools/verify_proj_db.py` checks the staged database.
+stages the database, `proj.ini`, the dictionary and the small datum-shift
+files from it, but not Homebrew's full optional PROJ-data grid set (several
+hundred MB). It lands in `build/bin/GeoDa.app/Contents/Resources/proj`, the
+non-system dylibs are copied into `Contents/Frameworks`, and the bundle is
+ad-hoc signed so it runs locally. `BuildTools/verify_proj_db.py` checks the
+staged database.
 
 Packaging and signing, as the workflow does it:
 

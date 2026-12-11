@@ -400,6 +400,27 @@ if(NOT EXISTS "${GEODA_PROJ_DATA_DIR}/proj.db")
 endif()
 message(STATUS "PROJ data: ${GEODA_PROJ_DATA_DIR}")
 
+# Stage PROJ's core data, not every optional grid: Homebrew's proj installs
+# the whole PROJ-data grid set (several hundred MB) into share/proj, which
+# bloats the app bundle and exhausts the disk while the macOS DMG is built.
+# The database, its configuration, the dictionary and the small datum-shift
+# files are what GeoDa needs; PROJ falls back to Helmert transformations when
+# an optional grid is absent. Files the installed PROJ does not provide are
+# skipped.
+set(_geoda_proj_files
+  proj.db proj.ini
+  projjson.schema.json deformation_model.schema.json triangulation.schema.json
+  world other.extra nad27 GL27 nad83 nad.lst CH ITRF2000 ITRF2008 ITRF2014 ITRF2020
+  DK FO ISL NKG conus alaska hawaii prvi stgeorge stlrnc stpaul TN WI WO MD FL null
+  BETA2007.gsb ntf_r93.gsb nzgd2kgrid0005.gsb ntv1_can.dat egm96_15.gtx)
+set(_geoda_proj_stage)
+foreach(_f ${_geoda_proj_files})
+  if(EXISTS "${GEODA_PROJ_DATA_DIR}/${_f}")
+    list(APPEND _geoda_proj_stage "${GEODA_PROJ_DATA_DIR}/${_f}")
+  endif()
+endforeach()
+
+
 # Create the destination directory first: `cmake -E copy_if_different` treats a
 # non-existent destination as a file path, so without this the first copy would
 # create a regular file named after the destination directory.
@@ -420,8 +441,6 @@ add_custom_command(TARGET geoda POST_BUILD
     "${CMAKE_SOURCE_DIR}/BuildTools/CommonDistFiles/web_plugins" "${GEODA_RUNTIME_DEST}/web_plugins"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
     "${CMAKE_SOURCE_DIR}/BuildTools/CommonDistFiles/gdaldata" "${GEODA_RUNTIME_DEST}/${GEODA_GDALDATA_DIR}"
-  COMMAND "${CMAKE_COMMAND}" -E copy_directory
-    "${GEODA_PROJ_DATA_DIR}" "${GEODA_RUNTIME_DEST}/proj"
   # The spreg engine manager reads the shipped manifest and runs the solver
   # from beside the binary (GenUtils::GetExeDir / GetResourceDir); the engine
   # archives themselves are downloaded on demand and live under
@@ -431,6 +450,13 @@ add_custom_command(TARGET geoda POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
     "${CMAKE_SOURCE_DIR}/spreg_engine/solver" "${GEODA_RUNTIME_DEST}/spreg_engine/solver"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${GEODA_RUNTIME_DEST}/basemap_cache"
+  VERBATIM)
+
+# PROJ core data (see _geoda_proj_files above).
+add_custom_command(TARGET geoda POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${GEODA_RUNTIME_DEST}/proj"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    ${_geoda_proj_stage} "${GEODA_RUNTIME_DEST}/proj"
   VERBATIM)
 
 if(APPLE)
