@@ -1,146 +1,117 @@
 # GeoDa Release Workflow
 
-This document explains how to use the automated release workflow for GeoDa.
+This document explains the automated release workflow for GeoDa.
 
 ## Overview
 
-The release workflow automatically creates a GitHub release with all installer artifacts when a new version tag is pushed to the repository.
+Pushing a version tag (e.g. `v1.22.2`) starts the build workflows and the
+release workflow, which publishes a GitHub release with the installer
+artifacts.
 
-## How It Works
+## How it works
 
-1. **Tag Creation**: When you push a new tag (e.g., `v1.22.0`), it triggers:
+1. **Tag creation**: `git push origin v1.22.2` triggers
+   `.github/workflows/{windows_build,osx_build,appimage-build}.yml` for that
+   tag and `.github/workflows/create_release.yml`.
+2. **Builds**:
+   - **Windows**: 32-bit, 64-bit and ARM64 installers, plus the win7+
+     variants (`.github/workflows/windows_build.yml`).
+   - **macOS**: Intel (x86_64) and Apple Silicon (ARM64) DMG installers,
+     signed with `codesign_utils.py` and notarized
+     (`.github/workflows/osx_build.yml`).
+   - **Linux**: the portable AppImage
+     (`.github/workflows/appimage-build.yml`).
+3. **Release creation**: the release workflow waits for the newest run of
+   each build workflow started by the tag (up to 90 minutes), downloads their
+   artifacts, creates the release, and uploads the installers as assets. Each
+   upload uses `continue-on-error: true`, so a missing artifact does not stop
+   the release; check the workflow log for warnings.
 
-   - All three build workflows (Windows, macOS, Ubuntu)
-   - The release creation workflow
-
-2. **Build Process**: The build workflows create installer artifacts:
-
-   - **Windows**: 32-bit and 64-bit installers (regular and Windows 7+ versions)
-   - **macOS**: Intel (x86_64) and Apple Silicon (ARM64) DMG files
-   - **Ubuntu**: DEB packages for Ubuntu 20.04, 22.04, and 24.04
-   - **AppImage**: Portable Linux executable with embedded dependencies
-
-3. **Release Creation**: The release workflow:
-   - Waits for builds to complete
-   - Downloads all artifacts
-   - Creates a GitHub release with the tag
-   - Uploads all installer files as release assets
-   - Generates release notes with download links
-
-## Creating a New Release
+## Creating a release
 
 ### Prerequisites
 
-- All build workflows must be working correctly
-- You must have push access to the repository
-- The version number should be updated in the codebase
+- The build workflows must be working.
+- Push access to the repository.
+- `version.h` must contain the new version.
 
 ### Steps
 
-1. **Update Version**: Make sure the version number is updated in the source code (typically in `version.h`)
-
-2. **Create and Push Tag**:
+1. Update `version.h` (and the changelog) and commit.
+2. Create and push the tag:
 
    ```bash
-   # Create a new tag
-   git tag v1.22.0
-
-   # Push the tag to trigger the release workflow
-   git push origin v1.22.0
+   git tag v1.22.2
+   git push origin v1.22.2
    ```
 
-3. **Monitor Progress**:
-   - Check the GitHub Actions tab to monitor build progress
-   - The release workflow will wait for all builds to complete
-   - Once complete, the release will be created automatically
+   The Windows build runs `update_installer_version.py`, which writes the
+   version from `version.h` into `AppVersion` of every installer `.iss`.
 
-### Expected Artifacts
+3. Monitor the Actions tab. The release is created once the build workflows
+   finish.
 
-The release will include the following installer files:
+### Expected artifacts
 
 **Windows:**
 
-- `GeoDa_1.22.0_x86_Setup.exe` (32-bit)
-- `GeoDa_1.22.0_x64_Setup.exe` (64-bit)
-- `GeoDa_1.22.0_win7+x86_Setup.exe` (Windows 7+ 32-bit)
-- `GeoDa_1.22.0_win7+x64_Setup.exe` (Windows 7+ 64-bit)
+- `GeoDa_<version>_x86_Setup.exe` (32-bit)
+- `GeoDa_<version>_x64_Setup.exe` (64-bit)
+- `GeoDa_<version>_arm64_Setup.exe` (ARM64)
+- `GeoDa_<version>_win7+x86_Setup.exe` (win7+ 32-bit)
+- `GeoDa_<version>_win7+x64_Setup.exe` (win7+ 64-bit)
 
 **macOS:**
 
-- `GeoDa1.22.0-x86_64-Installer.dmg` (Intel)
-- `GeoDa1.22.0-arm64-Installer.dmg` (Apple Silicon)
+- `GeoDa<version>-x86_64-Installer.dmg` (Intel)
+- `GeoDa<version>-arm64-Installer.dmg` (Apple Silicon)
 
-**Ubuntu/Debian:**
+**Linux:**
 
-- `geoda_1.22.0-1focal1_amd64.deb` (Ubuntu 20.04)
-- `geoda_1.22.0-1jammy1_amd64.deb` (Ubuntu 22.04)
-- `geoda_1.22.0-1noble1_amd64.deb` (Ubuntu 24.04)
+- `GeoDa-<version>-x86_64.AppImage`
 
-## Workflow Files
+## Workflow files
 
-- `.github/workflows/create_release.yml` - Main release workflow
-- `.github/workflows/windows_build.yml` - Windows build workflow
-- `.github/workflows/osx_build.yml` - macOS build workflow
-- `.github/workflows/ubuntu_build.yml` - Ubuntu build workflow
-- `.github/workflows/appimage-build.yml` - AppImage build workflow (portable Linux)
+- `.github/workflows/create_release.yml` — release creation and asset upload
+- `.github/workflows/windows_build.yml` — Windows builds
+- `.github/workflows/osx_build.yml` — macOS builds
+- `.github/workflows/appimage-build.yml` — Linux AppImage build
 
 ## Troubleshooting
 
-### Build Failures
+### Build failures
 
-If any build workflow fails, the release workflow will still attempt to create a release with the available artifacts. Check the build logs to identify and fix issues.
+A failed build workflow does not stop the release: the remaining artifacts
+are uploaded with a warning. Check the build logs and, if necessary, re-run
+the failed workflow and then re-run the release workflow.
 
-### Missing Artifacts
+### Missing artifacts
 
-If some artifacts are missing, the release will still be created with the available files. The workflow uses `continue-on-error: true` for each upload step.
+Each upload is best-effort. If an artifact is missing, download it from the
+build workflow run and upload it to the release manually.
 
-### Timing Issues
+### Timing
 
-The release workflow waits up to 2 hours for builds to complete, checking every minute. This should accommodate builds that take 30+ minutes. If builds take longer than 2 hours, you may need to:
+The release workflow waits up to 90 minutes (180 checks, 30 seconds apart)
+for the build workflows started by the tag. A re-run of a workflow adds
+another run; the newest run of each workflow is the one that counts.
 
-1. Manually trigger the release workflow again
-2. Increase the maximum wait time in the workflow file
-3. Check if builds are stuck or failed
+### Manual release creation
 
-### Manual Release Creation
-
-If the automated workflow fails, you can manually create a release:
-
-1. Go to the GitHub repository
-2. Click "Releases" → "Create a new release"
-3. Select the tag
-4. Download artifacts from the build workflows
-5. Upload them manually as release assets
+If the automated workflow fails, create the release manually: download the
+artifacts from the build runs for the tag and attach them to a new release.
 
 ## Configuration
 
-### Version Format
+### Version format
 
-The workflow expects tags in the format `vX.Y.Z` (e.g., `v1.22.0`). The version number is extracted by removing the `v` prefix.
-
-### Wait Time
-
-The default maximum wait time is 2 hours (120 minutes). You can adjust this in the workflow file:
-
-```yaml
-local max_attempts=120 # 2 hours maximum (120 * 60 seconds)
-```
-
-### Release Notes
-
-The release notes are automatically generated with:
-
-- Download links for all platforms
-- Installation instructions
-- System requirements
-- Link to changelog
+Tags are `vX.Y.Z` (e.g. `v1.22.2`); the `v` prefix is stripped for the
+version string. The version itself comes from `version.h`, which drives the
+installer names and the app bundle metadata.
 
 ## Security
 
-The workflow uses the default `GITHUB_TOKEN` secret for authentication. This token has the necessary permissions to:
-
-- Create releases
-- Upload release assets
-- Download workflow artifacts
-
-No additional secrets are required for basic functionality.
+The workflow uses the default `GITHUB_TOKEN` to read workflow runs and
+artifacts and to create the release. The macOS signing and notarization
+credentials are separate repository secrets; see
+`.github/workflows/README_NOTARIZATION.md`.

@@ -4,7 +4,7 @@ This document explains the AppImage build workflow for GeoDa that creates a port
 
 ## Overview
 
-The AppImage build workflow creates a portable version of GeoDa that includes all dependencies (libgdal, wxWidgets, boost, etc.) embedded within the AppImage file. This makes the AppImage larger than the regular .deb packages but ensures portability across different Linux distributions.
+The AppImage build workflow creates a portable version of GeoDa that includes all dependencies (libgdal, wxWidgets, boost, etc.) embedded within the AppImage file. The AppImage bundles its libraries so it runs across Linux distributions without system packages.
 
 ## Workflow File
 
@@ -128,7 +128,7 @@ BuildTools/ubuntu/
 
 ## Disadvantages
 
-- **Size**: Larger than .deb packages due to embedded libraries
+- **Size**: Larger than a dynamically linked build due to the embedded libraries
 - **Build time**: Longer builds due to static compilation
 - **Updates**: Must rebuild entire AppImage for library updates
 

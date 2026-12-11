@@ -51,12 +51,14 @@ To enable notarization, you need to configure the following secrets in your GitH
 The workflow will:
 
 1. Build GeoDa and create the DMG installer
-2. Code sign the DMG with the Developer ID certificate
-3. Submit the DMG to Apple for notarization using `xcrun notarytool`
-4. Wait for notarization to complete
-5. Staple the notarization ticket to the DMG using `xcrun stapler staple`
-6. Verify the notarization was successful
-7. Upload the notarized DMG as an artifact
+2. Sign every bundled dylib, then the app, through `codesign_utils.py`
+   (which retries transient Apple timestamp-server failures)
+3. Code sign the DMG with the Developer ID certificate through the same helper
+4. Submit the DMG to Apple for notarization using `xcrun notarytool`
+5. Wait for notarization to complete
+6. Staple the notarization ticket to the DMG using `xcrun stapler staple`
+7. Verify the notarization was successful
+8. Upload the notarized DMG as an artifact
 
 ## Fallback Behavior
 
@@ -87,11 +89,28 @@ If the Apple ID credentials are not configured (secrets are missing), the workfl
 
 ### Manual Notarization
 
-If you need to notarize manually, you can use the existing script:
+If you need to sign and notarize a DMG by hand, use the same helpers the
+workflow uses:
 
 ```bash
-cd BuildTools/macosx
-./notarize-app.sh <version>
+# Sign every bundled dylib, then the app (retries transient timestamp
+# failures), and finally the DMG:
+python3 BuildTools/macosx/codesign_utils.py \
+  --identity "Developer ID Application: Geodapress LLC (26M5NG43GP)" \
+  --frameworks build/bin/GeoDa.app/Contents/Frameworks
+python3 BuildTools/macosx/codesign_utils.py \
+  --identity "Developer ID Application: Geodapress LLC (26M5NG43GP)" \
+  build/bin/GeoDa.app
+python3 BuildTools/macosx/codesign_utils.py --dmg \
+  --identity "Developer ID Application: Geodapress LLC (26M5NG43GP)" \
+  -i edu.uchicago.spatial GeoDa<version>-Installer.dmg
+
+xcrun notarytool submit GeoDa<version>-Installer.dmg \
+  --apple-id "$APPLE_ID_USERNAME" \
+  --password "$APPLE_ID_APP_SPECIFIC_PASSWORD" \
+  --team-id "$APPLE_TEAM_ID" --wait
+xcrun stapler staple GeoDa<version>-Installer.dmg
+xcrun stapler validate GeoDa<version>-Installer.dmg
 ```
 
 ## Security Notes

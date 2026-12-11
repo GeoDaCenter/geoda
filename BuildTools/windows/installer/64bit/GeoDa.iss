@@ -63,42 +63,25 @@ Source: "..\..\..\CommonDistFiles\cache.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.json"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\web_plugins\*"; DestDir: "{app}\web_plugins"; Flags: recursesubdirs
-Source: "..\..\..\CommonDistFiles\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
+Source: "..\..\vcpkg\installed\x64-windows\share\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
 
 Source: "VC_redist.x64.exe"; DestDir: "{app}"; Flags: dontcopy
 Source: "..\..\temp\OpenCL\sdk\bin\x64\OpenCL.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\temp\wxWidgets\lib\vc_x64_dll\wxmsw314u_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\temp\wxWidgets\lib\vc_x64_dll\wxmsw314u_gl_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\expat.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\freexl.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\gdal302.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\geos.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\geos_c.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\iconv.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libcrypto-1_1-x64.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libcurl.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libmysql.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libpq.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libssl-1_1-x64.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libxml2.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\openjp2.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\proj.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\proj_6_1.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\spatialite.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\sqlite3.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\xerces-c_3_2.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\zlib1.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\gdal\plugins\ogr_OCI.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_PG.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_MSSQLSpatial.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\gdal\plugins-external\ogr_FileGDB.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+; wxWidgets is built non-monolithic (MONOLITHIC=0) so CMake's FindwxWidgets can
+; resolve per-component libs; package every split DLL from the build dir.
+Source: "..\..\temp\wxWidgets\lib\vc_x64_dll\*.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+; GDAL and its runtime dependencies (gdal.dll, arrow.dll, parquet.dll, proj.dll,
+; libcurl.dll, zlib1.dll, ...) come from the vcpkg-installed tree. The wildcard
+; bundles every shared library vcpkg produced, including the transitive deps of
+; the Arrow/Parquet drivers.
+Source: "..\..\vcpkg\installed\x64-windows\bin\*.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
 Source: "..\..\..\..\Algorithms\lisa_kernel.cl"; DestDir: "{app}"
 Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{app}\lang"; Flags: recursesubdirs
 ; Add lang data back to {app} so they can be copied to other new windows users
 Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{app}\lang"; Flags: recursesubdirs
 Source: "..\..\..\..\spreg_engine\manifest\*"; DestDir: "{app}\spreg_engine\manifest"; Flags: recursesubdirs
 Source: "..\..\..\..\spreg_engine\solver\*"; DestDir: "{app}\spreg_engine\solver"; Flags: recursesubdirs
-Source: "..\..\libraries\bin\gdal-data\*"; DestDir: "{app}\data"; Flags: recursesubdirs
+Source: "..\..\..\CommonDistFiles\gdaldata\*"; DestDir: "{app}\data"; Flags: recursesubdirs
 
 ;Source: "Readme.txt"; DestDir: "{app}"; Flags: isreadme
 

@@ -11,10 +11,10 @@ A Python script (`update_installer_version.py`) has been created that automatica
 ### How it works
 
 1. The script reads the version information from `version.h` in the project root
-2. It extracts the major, minor, build, and subbuild version numbers
+2. It extracts the major, minor, build and (when present) subbuild version numbers
 3. It creates a full version string (e.g., "1.22.0.18")
-4. It updates all `.iss` installer files in both 32-bit and 64-bit directories
-5. The script is automatically called during the build process
+4. It updates all `.iss` installer files in the 32-bit, 64-bit and arm64 directories
+5. The script is automatically called by the Windows build workflow before the installer creation step
 
 ### Files affected
 
@@ -22,10 +22,13 @@ A Python script (`update_installer_version.py`) has been created that automatica
 - `BuildTools/windows/installer/32bit/GeoDa-win7+.iss`
 - `BuildTools/windows/installer/64bit/GeoDa.iss`
 - `BuildTools/windows/installer/64bit/GeoDa-win7+.iss`
+- `BuildTools/windows/installer/arm64/GeoDa.iss`
 
 ### Integration with build process
 
-The script is automatically called in both `build.bat` and `build_vs2017.bat` before the installer creation step. If the script fails, the build continues with a warning.
+The script is called by `.github/workflows/windows_build.yml` (the "Build
+GeoDa" step) before the installers are compiled with `ISCC.exe`. If the
+script fails, the build continues with a warning.
 
 ### Manual usage
 
