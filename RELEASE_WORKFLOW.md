@@ -26,7 +26,9 @@ and clicks the first Sample Data button. The ARM64 build runs on Windows 11
 ARM. Both x86 and x64 variants run on Windows Server 2022. The legacy
 `win7+` filename does not certify Windows 7 compatibility.
 
-On Linux the AppImage runs under Xvfb and opens the first thumbnail. On
+Linux needs a desktop graphics stack (X11, EGL and OpenGL) and FUSE 2.
+The headless Ubuntu runner installs those host libraries and runs the
+AppImage under Xvfb to click the first thumbnail. On
 macOS the job copies the app from the DMG to Applications, detaches the disk
 and checks the signature before and after use. The Mac startup path skips
 the dialog, so a temporary project opens the same layer in the installed

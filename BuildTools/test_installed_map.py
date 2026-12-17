@@ -8,12 +8,13 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import urllib.request
 from xml.sax.saxutils import escape
 
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'MCP/tests'))
-from file_open_test import PORT, call_tool, rpc, wait_for_server
+import file_open_test as mcp
 
 
 SAMPLE = 'Chicago Community Areas'
@@ -82,7 +83,7 @@ def mac_project(app):
 
 
 def check_map():
-    result = rpc('tools/call', {'name': 'execute_command', 'arguments': {
+    result = mcp.rpc('tools/call', {'name': 'execute_command', 'arguments': {
         'name': 'window/create_map', 'arguments': {
             'column': 'tot_pop', 'theme': 'quantile', 'num_categories': 5,
             'return_image': True}}})
@@ -114,18 +115,35 @@ def main(app, cpu):
             machine = {'x86': 0x014c, 'x64': 0x8664, 'arm64': 0xaa64}[cpu]
             if exe.read(4) != b'PE\0\0' or int.from_bytes(exe.read(2), 'little') != machine:
                 raise RuntimeError(f'Expected a {cpu} GeoDa.exe')
-    command = [app, '--mcp-port', str(PORT)]
+    command = [app, '--mcp-port', str(mcp.PORT)]
     if sys.platform == 'darwin':
         command.append(mac_project(app))
     proc = subprocess.Popen(command)
     try:
-        wait_for_server(proc)
+        # Keep requests on loopback even when the runner has a system proxy.
+        urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
+        if sys.platform == 'darwin':
+            # GeoDa falls back to another port if the requested one is busy.
+            discovery = Path.home() / '.geoda/mcp.json'
+            for _ in range(180):
+                if proc.poll() is not None:
+                    raise RuntimeError(f'GeoDa exited during startup ({proc.returncode})')
+                if discovery.is_file():
+                    server = json.loads(discovery.read_text())
+                    if server['pid'] == proc.pid:
+                        mcp.BASE = f"http://127.0.0.1:{int(server['port'])}/mcp"
+                        print('GeoDa endpoint', mcp.BASE, flush=True)
+                        break
+                time.sleep(0.5)
+            else:
+                raise RuntimeError('No MCP discovery file for the installed GeoDa process')
+        mcp.wait_for_server(proc)
         if sys.platform == 'win32':
             click_windows_sample(proc.pid)
         elif sys.platform == 'linux':
             click_linux_sample()
         for _ in range(60):
-            status = call_tool('project/status', {})
+            status = mcp.call_tool('project/status', {})
             if status.get('open'):
                 break
             time.sleep(0.5)
@@ -139,7 +157,7 @@ def main(app, cpu):
                                   "AND param_val LIKE ?", ('%' + SAMPLE + '%',)).fetchone():
                     raise RuntimeError('Recent project did not persist outside the signed app')
         check_map()
-        if proc.poll() is not None or not call_tool('project/status', {}).get('open'):
+        if proc.poll() is not None or not mcp.call_tool('project/status', {}).get('open'):
             raise RuntimeError('GeoDa did not stay responsive')
     finally:
         if proc.poll() is None:

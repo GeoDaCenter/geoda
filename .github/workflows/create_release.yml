@@ -79,15 +79,22 @@ jobs:
           app=/Applications/GeoDa.app
           codesign --verify --deep --strict "$app"
           lipo "$app/Contents/MacOS/GeoDa" -verify_arch "${{ matrix.cpu }}"
-          python BuildTools/test_installed_map.py "$app/Contents/MacOS/GeoDa" "${{ matrix.cpu }}"
+          MCP_TEST_PORT=47297 python BuildTools/test_installed_map.py "$app/Contents/MacOS/GeoDa" "${{ matrix.cpu }}"
           codesign --verify --deep --strict "$app"
       - name: Launch AppImage and click the first Sample Data thumbnail
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libfuse2 xvfb xauth xdotool
+          # Xvfb supplies an X server but not the host display/GL stack.
+          # linuxdeploy intentionally leaves these to the desktop driver.
+          sudo apt-get install -y libfuse2 xvfb xauth xdotool fonts-dejavu-core \
+            libegl1 libgl1 libopengl0 libgbm1 libsm6 libx11-xcb1 libwayland-client0 \
+            libfribidi0 libharfbuzz0b gsettings-desktop-schemas
           chmod +x package/*.AppImage
           xvfb-run -a -s '-screen 0 1600x1000x24' python BuildTools/test_installed_map.py package/*.AppImage "${{ matrix.cpu }}"
+      - name: Show GUI startup diagnostics
+        if: failure() && runner.os != 'Windows'
+        run: tail -n 40 ~/.geoda/logger.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

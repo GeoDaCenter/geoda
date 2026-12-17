@@ -104,6 +104,7 @@ def call_tool(name, arguments, rid=1):
 
 def wait_for_server(proc, timeout=90):
     """Poll until the MCP endpoint answers, or the app exits first."""
+    last_error = None
     deadline = time.time() + timeout
     while time.time() < deadline:
         if proc.poll() is not None:
@@ -115,9 +116,10 @@ def wait_for_server(proc, timeout=90):
                 "clientInfo": {"name": "file-open-test", "version": "1.0"},
             })
             return
-        except Exception:
+        except Exception as error:
+            last_error = error
             time.sleep(0.5)
-    raise McpError("MCP server did not answer within %ds" % timeout)
+    raise McpError("MCP server did not answer within %ds" % timeout) from last_error
 
 
 def proj_lib_dir():
