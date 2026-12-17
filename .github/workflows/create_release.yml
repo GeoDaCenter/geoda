@@ -18,8 +18,87 @@ jobs:
   linux:
     uses: ./.github/workflows/appimage-build.yml
 
-  assemble:
+  installed:
     needs: [windows, macos, linux]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2022, package: Windows-x86-installer, cpu: x86}
+          - {os: windows-2022, package: Windows-x64-installer, cpu: x64}
+          - {os: windows-2022, package: Windows7+-x86-installer, cpu: x86}
+          - {os: windows-2022, package: Windows7+-x64-installer, cpu: x64}
+          - {os: windows-11-arm, package: Windows-arm64-installer, cpu: arm64}
+          - {os: macos-15, package: arm64-MacOS, cpu: arm64}
+          - {os: macos-15-intel, package: x86_64-MacOS, cpu: x86_64}
+          - {os: ubuntu-22.04, package: AppImage, cpu: x86_64}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /BuildTools/test_installed_map.py
+            /MCP/tests/file_open_test.py
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: GeoDa-*${{ matrix.package }}
+          merge-multiple: true
+          path: package
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: 'python -m pip install --only-binary=:all: Pillow'
+      - name: Install in Program Files and click the first Sample Data thumbnail
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem package -Filter *.exe)
+          if ($setup.Count -ne 1) { throw "Expected one installer" }
+          $base = if ('${{ matrix.cpu }}' -eq 'x86') { ${env:ProgramFiles(x86)} } else { $env:ProgramW6432 }
+          $dir = Join-Path $base 'GeoDa Software'
+          $argsList = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LANG=english /LOG="install.log" /DIR="' + $dir + '"'
+          $p = Start-Process -FilePath $setup[0].FullName -ArgumentList $argsList -PassThru
+          if (-not $p.WaitForExit(180000) -or $p.ExitCode -ne 0) {
+            Get-Content install.log -Tail 50
+            throw "Installer failed or timed out"
+          }
+          python BuildTools/test_installed_map.py "$dir\GeoDa.exe" "${{ matrix.cpu }}"
+      - name: Install from DMG and open the first sample layer
+        if: runner.os == 'macOS'
+        run: |
+          mount="$RUNNER_TEMP/volume"
+          mkdir "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" package/*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          ditto "$mount/GeoDa.app" /Applications/GeoDa.app
+          hdiutil detach "$mount"
+          trap - EXIT
+          app=/Applications/GeoDa.app
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/GeoDa" -verify_arch "${{ matrix.cpu }}"
+          python BuildTools/test_installed_map.py "$app/Contents/MacOS/GeoDa" "${{ matrix.cpu }}"
+          codesign --verify --deep --strict "$app"
+      - name: Launch AppImage and click the first Sample Data thumbnail
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfuse2 xvfb xauth xdotool
+          chmod +x package/*.AppImage
+          xvfb-run -a -s '-screen 0 1600x1000x24' python BuildTools/test_installed_map.py package/*.AppImage "${{ matrix.cpu }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Map-${{ matrix.package }}
+          path: |
+            chicago.png
+            dialog.png
+          if-no-files-found: warn
+
+  assemble:
+    needs: installed
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -183,6 +183,13 @@ void RecentDatasource::Save() {
   OGRDataAdapter::GetInstance().AddEntry(KEY_NAME_IN_GDA_HISTORY, ds_json_str);
 }
 
+static void RemoveRecentThumbnail(const wxString& name) {
+  // Only remove the timestamped PNGs created by MapCanvas::SaveThumbnail.
+  if (!name.EndsWith(".png") || !name.BeforeLast('.').IsNumber()) return;
+  wxString path = GenUtils::GetUserSamplesDir() + name;
+  if (wxFileExists(path)) wxRemoveFile(path);
+}
+
 void RecentDatasource::Add(wxString ds_name, wxString ds_conf, wxString layer_name, wxString ds_thumb) {
   // remove existed one
   n_ds = ds_names.size();
@@ -200,13 +207,7 @@ void RecentDatasource::Add(wxString ds_name, wxString ds_conf, wxString layer_na
     ds_confs.erase(ds_confs.begin() + search_idx);
     ds_layernames.erase(ds_layernames.begin() + search_idx);
 
-    wxString thumbnail_name = ds_thumbnails[search_idx];
-    wxString file_path_str;
-    file_path_str << GenUtils::GetSamplesDir() << thumbnail_name;
-
-    if (wxFileExists(file_path_str)) {
-      wxRemoveFile(file_path_str);
-    }
+    RemoveRecentThumbnail(ds_thumbnails[search_idx]);
 
     ds_thumbnails.erase(ds_thumbnails.begin() + search_idx);
   }
@@ -225,13 +226,7 @@ void RecentDatasource::Add(wxString ds_name, wxString ds_conf, wxString layer_na
     ds_confs.erase(ds_confs.begin());
     ds_layernames.erase(ds_layernames.begin());
 
-    wxString thumbnail_name = ds_thumbnails[0];
-    wxString file_path_str;
-    file_path_str << GenUtils::GetSamplesDir() << thumbnail_name;
-
-    if (wxFileExists(file_path_str)) {
-      wxRemoveFile(file_path_str);
-    }
+    RemoveRecentThumbnail(ds_thumbnails[0]);
 
     ds_thumbnails.erase(ds_thumbnails.begin());
 
@@ -257,13 +252,7 @@ void RecentDatasource::Delete(int idx) {
     ds_confs.erase(ds_confs.begin() + idx);
     ds_layernames.erase(ds_layernames.begin() + idx);
 
-    wxString thumbnail_name = ds_thumbnails[idx];
-    wxString file_path_str;
-    file_path_str << GenUtils::GetSamplesDir() << thumbnail_name;
-
-    if (wxFileExists(file_path_str)) {
-      wxRemoveFile(file_path_str);
-    }
+    RemoveRecentThumbnail(ds_thumbnails[idx]);
 
     ds_thumbnails.erase(ds_thumbnails.begin() + idx);
 
@@ -432,16 +421,11 @@ void ConnectDatasourceDlg::AddRecentItem(wxBoxSizer* sizer, wxScrolledWindow* sc
 
   wxImage img;
   if (!wxFileExists(file_path_str)) {
-#ifdef __linux__
     file_path_str = GenUtils::GetUserSamplesDir() + ds_thumb;
     if (!wxFileExists(file_path_str)) {
       ds_thumb = "no_map.png";
       file_path_str = GenUtils::GetSamplesDir() + ds_thumb;
     }
-#else
-    ds_thumb = "no_map.png";
-    file_path_str = GenUtils::GetSamplesDir() + ds_thumb;
-#endif
   }
   img.LoadFile(file_path_str);
   if (!img.IsOk()) {

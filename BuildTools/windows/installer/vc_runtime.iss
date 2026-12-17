@@ -16,3 +16,12 @@ begin
   if not StrToVersion('{#RedistVersion}', RequiredVersion) then Exit;
   Result := ComparePackedVersion(CurrentVersion, RequiredVersion) < 0;
 end;
+
+// The runtime installer otherwise prompts even during unattended setup.
+function RuntimeParameters(Param: String): String;
+begin
+  if WizardSilent then
+    Result := '/install /quiet /norestart'
+  else
+    Result := '';
+end;

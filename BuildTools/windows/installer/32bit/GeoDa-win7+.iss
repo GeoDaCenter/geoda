@@ -1162,4 +1162,4 @@ end;
 Filename: "{userappdata}\GeoDa\lang\config.ini"; Section: "Translation"; Key: "Language"; String: {code:getLangCode|{userappdata}\GeoDa}
 
 [Run]
-Filename: {tmp}\VC_redist.x86.exe; StatusMsg: Installing Visual C++ Redistributable ({#RedistVersion})...; Check: VCRedistNeedsInstall
+Filename: {tmp}\VC_redist.x86.exe; Parameters: "{code:RuntimeParameters}"; StatusMsg: Installing Visual C++ Redistributable ({#RedistVersion})...; Check: VCRedistNeedsInstall

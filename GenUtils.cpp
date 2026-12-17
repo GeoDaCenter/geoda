@@ -2370,105 +2370,50 @@ wxString GenUtils::GetSamplesDir()
 #endif
 }
 
+// Signed app bundles, mounted AppImages and Program Files are read-only.
+// Keep writable state separate from the sample data and cache seed.
+static wxString GeoDaUserDir()
+{
+#ifdef __WIN32__
+    wxString dir = wxStandardPaths::Get().GetUserConfigDir() + "\\GeoDa";
+#else
+    wxString dir = wxGetHomeDir() + "/.geoda";
+#endif
+    if (!wxDirExists(dir)) wxFileName::Mkdir(dir);
+    return dir + wxFileName::GetPathSeparator();
+}
+
 wxString GenUtils::GetLoggerPath()
 {
-#ifdef __WXOSX__
-    return GetResourceDir() + "logger.txt";
-#elif __linux__
-    return GetWebPluginsDir() + "logger.txt";
-#else
-    wxString confDir = wxStandardPaths::Get().GetUserConfigDir();
-    // Windows: AppData\Roaming\GeoDa
-    wxString geodaUserDir = confDir + wxFileName::GetPathSeparator() + "GeoDa";
-    if (wxDirExists(geodaUserDir) == false) {
-        wxFileName::Mkdir(geodaUserDir);
-    }
-    return geodaUserDir + wxFileName::GetPathSeparator() + "logger.txt";
-#endif
+    return GeoDaUserDir() + "logger.txt";
 }
 
 wxString GenUtils::GetUserSamplesDir()
 {
-    // this function will be only called in linux env
-    wxString confDir = wxStandardPaths::Get().GetUserConfigDir();
-    // Unix: ~ (the home directory)
-    wxString geodaUserDir = confDir + wxFileName::GetPathSeparator() + ".geoda";
-    if (wxDirExists(geodaUserDir) == false) {
-        wxFileName::Mkdir(geodaUserDir);
-    }
-    wxString webDir = geodaUserDir + wxFileName::GetPathSeparator() + "web_plugins";
-    if (wxDirExists(webDir) == false) {
-        wxFileName::Mkdir(webDir);
-    }
-    return webDir + wxFileName::GetPathSeparator();
+    wxString dir = GeoDaUserDir() + "web_plugins";
+    if (!wxDirExists(dir)) wxFileName::Mkdir(dir);
+    return dir + wxFileName::GetPathSeparator();
 }
 
 wxString GenUtils::GetBasemapDir()
 {
-#ifdef __linux__
-    wxString confDir = wxStandardPaths::Get().GetUserConfigDir();
-    // Unix: ~ (the home directory)
-    wxString geodaUserDir = confDir + wxFileName::GetPathSeparator() + ".geoda";
-    if (wxDirExists(geodaUserDir) == false) {
-        wxFileName::Mkdir(geodaUserDir);
-    }
-    wxString basemapDir = geodaUserDir + wxFileName::GetPathSeparator() + "basemap_cache";
-    if (wxDirExists(basemapDir) == false) {
-        wxFileName::Mkdir(basemapDir);
-    }
-    return basemapDir;
-#elif __WXMAC__
-    return GetExeDir() + "../Resources/basemap_cache";
-#else
-    wxString confDir = wxStandardPaths::Get().GetUserConfigDir();
-    // Windows: AppData\Roaming\GeoDa
-    wxString geodaUserDir = confDir + wxFileName::GetPathSeparator() + "GeoDa";
-    if (wxDirExists(geodaUserDir) == false) {
-        wxFileName::Mkdir(geodaUserDir);
-    }
-    wxString basemapDir = geodaUserDir + wxFileName::GetPathSeparator() + "basemap_cache";
-    if (wxDirExists(basemapDir) == false) {
-        wxFileName::Mkdir(basemapDir);
-    }
-    return basemapDir;
-#endif
+    wxString dir = GeoDaUserDir() + "basemap_cache";
+    if (!wxDirExists(dir)) wxFileName::Mkdir(dir);
+    return dir;
 }
 
 wxString GenUtils::GetCachePath()
 {
-#ifdef __linux__
-    wxString confDir = wxStandardPaths::Get().GetUserConfigDir();
-    // Unix: ~ (the home directory)
-    wxString geodaUserDir = confDir + wxFileName::GetPathSeparator() + ".geoda";
-    if (wxDirExists(geodaUserDir) == false) {
-        wxFileName::Mkdir(geodaUserDir);
-    }
-    wxString cachePath = geodaUserDir + wxFileName::GetPathSeparator() + "cache.sqlite";
-    if (wxFileExists(cachePath) == false) {
-        wxString origCachePath = GetExeDir() + "cache.sqlite";
-        if (wxFileExists(origCachePath)) {
-            wxCopyFile(origCachePath, cachePath);
-        }
-    }
-    return cachePath;
-#elif __WXMAC__
-    return GetExeDir() + "../Resources/cache.sqlite";
+    wxString cachePath = GeoDaUserDir() + "cache.sqlite";
+    if (!wxFileExists(cachePath)) {
+#ifdef __WXOSX__
+        wxString seed = GetResourceDir() + "cache.sqlite";
 #else
-    wxString confDir = wxStandardPaths::Get().GetUserConfigDir();
-    // Windows: AppData\Roaming\GeoDa
-    wxString geodaUserDir = confDir + wxFileName::GetPathSeparator() + "GeoDa";
-    if (wxDirExists(geodaUserDir) == false) {
-        wxFileName::Mkdir(geodaUserDir);
-    }
-    wxString cachePath = geodaUserDir + wxFileName::GetPathSeparator() + "cache.sqlite";
-    if (wxFileExists(cachePath) == false) {
-        wxString origCachePath = GetExeDir() + "cache.sqlite";
-        if (wxFileExists(origCachePath)) {
-            wxCopyFile(origCachePath, cachePath);
-        }
+        wxString seed = GetExeDir() + "cache.sqlite";
+#endif
+        if (wxFileExists(seed)) wxCopyFile(seed, cachePath, false);
     }
     return cachePath;
-#endif
 }
 
 wxString GenUtils::GetLangConfigPath()

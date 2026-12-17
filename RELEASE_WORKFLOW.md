@@ -14,10 +14,29 @@ The spreg engine has a separate release process.
 2. Run `python3 BuildTools/test_release.py` for offline checks of a version
    bump, tag matching, the installer list and draft uploads.
 3. In Actions, run **Create Release** manually on the candidate branch.
-   This builds all six targets and checks the eight files without creating
-   a GitHub release. Review the signing logs and smoke-test the installers,
-   particularly ARM64 Windows, which is cross-compiled on an x64 runner.
+   This builds all six targets and tests the eight packages without creating
+   a GitHub release. Inspect the signing logs and the `Map-*` artifacts.
    Branch builds can use ad-hoc Mac signatures when secrets are unavailable.
+
+## Installed application tests
+
+Each package runs on a fresh runner without the build tree. Windows runs
+Inno Setup silently in Program Files, verifies the installed PE architecture
+and clicks the first Sample Data button. The ARM64 build runs on Windows 11
+ARM. Both x86 and x64 variants run on Windows Server 2022. The legacy
+`win7+` filename does not certify Windows 7 compatibility.
+
+On Linux the AppImage runs under Xvfb and opens the first thumbnail. On
+macOS the job copies the app from the DMG to Applications, detaches the disk
+and checks the signature before and after use. The Mac startup path skips
+the dialog, so a temporary project opens the same layer in the installed
+`samples.sqlite`. The test also checks that recent projects persist outside
+the signed bundle.
+
+[The GUI test](BuildTools/test_installed_map.py) uses GeoDa's local MCP
+endpoint to check for 77 Chicago Community Areas, open a five-class
+population map and verify that every class appears on the rendered canvas.
+A failed install, launch or map check blocks assembly and publication.
 
 ## Publish
 

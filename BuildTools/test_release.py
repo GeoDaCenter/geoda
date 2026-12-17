@@ -89,6 +89,7 @@ class ReleaseTest(unittest.TestCase):
             text = path.read_text()
             self.assertIn(f'#define RuntimeArch "{arch}"', text)
             self.assertIn(r'#include "..\vc_runtime.iss"', text)
+            self.assertIn('Parameters: "{code:RuntimeParameters}"', text)
             sources = [line.split('"')[1] for line in text.splitlines()
                        if line.startswith('Source:')]
             self.assertIn(r'{#GeoDaBuild}\VC_redist.' + arch + '.exe', sources)
@@ -96,6 +97,18 @@ class ReleaseTest(unittest.TestCase):
                 self.assertIn('{#GeoDaBuild}\\bin\\Release\\' + suffix, sources)
             self.assertFalse(any(s.startswith('VC_redist.') or '\\temp\\' in s
                                  for s in sources))
+
+    def test_first_sample(self):
+        import re
+        import sqlite3
+        source = (TOOLS.parent / 'GdaConst.cpp').read_text(encoding='utf-8')
+        layer = re.search(r'sample_layer_names\(\{\s*"([^"]+)"', source).group(1)
+        self.assertEqual(layer, 'Chicago Community Areas')
+        data = TOOLS / 'CommonDistFiles/web_plugins'
+        self.assertTrue((data / 'ChicagoCommunityAreas.png').is_file())
+        with sqlite3.connect((data / 'samples.sqlite').as_uri() + '?mode=ro', uri=True) as db:
+            self.assertEqual(db.execute('SELECT count(tot_pop) FROM "Chicago Community Areas" '
+                                        'WHERE geometry IS NOT NULL').fetchone(), (77,))
 
     def test_mismatched_tag(self):
         self.env['GITHUB_REF_NAME'] = 'v2.0.1'

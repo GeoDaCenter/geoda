@@ -1489,5 +1489,5 @@ end;
 Filename: "{app}\lang\config.ini"; Section: "Translation"; Key: "Language"; String: {code:getLangCode|{app}}
 
 [Run]
-Filename: {tmp}\VC_redist.arm64.exe; StatusMsg: Installing Visual C++ Redistributable ({#RedistVersion})...; Check: VCRedistNeedsInstall
+Filename: {tmp}\VC_redist.arm64.exe; Parameters: "{code:RuntimeParameters}"; StatusMsg: Installing Visual C++ Redistributable ({#RedistVersion})...; Check: VCRedistNeedsInstall
 
