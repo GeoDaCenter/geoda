@@ -1,38 +1,20 @@
-**Build instructions**
+# Ubuntu builds
 
-GeoDa builds with the root `CMakeLists.txt`. The Linux CI build is
-[`.github/workflows/appimage-build.yml`](../../.github/workflows/appimage-build.yml),
-which produces the portable AppImage:
+Run this command at the repository root with CMake installed.
 
-1. Install the system development packages (GDAL, Boost, Eigen, curl,
-   WebKitGTK) and build wxWidgets 3.2 from source, because the distro wx is
-   too old. The recipe is in `create_deps.sh` and is reproduced inline in the
-   workflow.
-2. Configure and build GeoDa:
+```sh
+cmake -P BuildTools/build.cmake
+```
 
-   ```bash
-   cmake -S . -B build -G Ninja \
-     -DCMAKE_BUILD_TYPE=Release \
-     -DGEODA_USE_CLAPACK_EXTERNAL=ON \
-     -DGEODA_PROJ_DATA_DIR=/usr/share/proj \
-     -DwxWidgets_ROOT_DIR="$PWD/BuildTools/ubuntu/libraries"
-   cmake --build build
-   ```
+If CMake is missing, `bash BuildTools/build.sh` also installs CMake.
+The script uses apt with sudo when needed. Ubuntu 24.04 uses distribution
+wxWidgets. Ubuntu 22.04 ships an older wxWidgets, so [create_deps.sh](create_deps.sh)
+builds and caches wxWidgets 3.2.4 in `build/auto/wx`. The main CMake project
+fetches json_spirit, Spectra and CLAPACK and stages the runtime data.
 
-   `GEODA_PROJ_DATA_DIR` must be the `share/proj` directory of the PROJ
-   version that is linked; `BuildTools/verify_proj_db.py` checks the bundled
-   database.
-3. The AppImage script assembles `GeoDa.AppDir` from `build/bin` and
-   `/usr/share/{gdal,proj}`, then runs `linuxdeploy`/`appimagetool`.
+The executable is `build/auto/bin/GeoDa`. To reuse installed dependencies
+without running apt, use `cmake -DGEODA_SKIP_INSTALL=ON -P BuildTools/build.cmake`.
+For other distributions, supply the development packages listed in
+[build.sh](../build.sh) and configure the root CMake project directly.
 
-The AppImage is the Linux release artifact. The per-distro `.deb` packages
-and `ubuntu_build.yml` were removed with the legacy build.
-
-Files:
-
-- `create_deps.sh` — builds wxWidgets 3.2 from source (used by the AppImage
-  workflow).
-- `package/` — desktop file and icon used to assemble the AppImage.
-- `dep/` — vendored dependency sources kept for reference.
-
-(NOTE: other old build scripts were removed with the GNUmake toolchain.)
+See [AppImage packaging](../../APPIMAGE_BUILD.md) for the Linux release.

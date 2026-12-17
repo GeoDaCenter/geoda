@@ -62,11 +62,10 @@ The workflow will:
 
 ## Fallback Behavior
 
-If the Apple ID credentials are not configured (secrets are missing), the workflow will:
-
-- Skip the notarization step
-- Continue with uploading the code-signed (but not notarized) DMG
-- Log a message indicating that notarization was skipped
+Tag builds require the Developer ID certificate (`MACOS_CERTIFICATE` and
+`MACOS_CERTIFICATE_PWD`) and all three Apple credentials above. Missing or
+unusable credentials block the release. Branch and pull request builds can
+skip notarization and use ad-hoc signing when the certificate is unavailable.
 
 ## Troubleshooting
 

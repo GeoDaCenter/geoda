@@ -55,7 +55,7 @@ Name: "{app}\lang"
 Name: "{app}\proj"
 
 [Files]
-Source: "..\..\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"; Check: IsX64; Flags: ignoreversion overwritereadonly
+Source: "{#GeoDaBuild}\bin\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"; Check: IsX64; Flags: ignoreversion overwritereadonly
 Source: "..\..\..\CommonDistFiles\GeoDa.ico"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\copyright.txt"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\GPLv3.txt"; DestDir: "{app}"
@@ -63,25 +63,15 @@ Source: "..\..\..\CommonDistFiles\cache.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.json"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\web_plugins\*"; DestDir: "{app}\web_plugins"; Flags: recursesubdirs
-Source: "..\..\vcpkg\installed\x64-windows\share\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
-
-Source: "VC_redist.x64.exe"; DestDir: "{app}"; Flags: dontcopy
-Source: "..\..\temp\OpenCL\sdk\bin\x64\OpenCL.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-; wxWidgets is built non-monolithic (MONOLITHIC=0) so CMake's FindwxWidgets can
-; resolve per-component libs; package every split DLL from the build dir.
-Source: "..\..\temp\wxWidgets\lib\vc_x64_dll\*.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-; GDAL and its runtime dependencies (gdal.dll, arrow.dll, parquet.dll, proj.dll,
-; libcurl.dll, zlib1.dll, ...) come from the vcpkg-installed tree. The wildcard
-; bundles every shared library vcpkg produced, including the transitive deps of
-; the Arrow/Parquet drivers.
-Source: "..\..\vcpkg\installed\x64-windows\bin\*.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\..\..\Algorithms\lisa_kernel.cl"; DestDir: "{app}"
-Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{app}\lang"; Flags: recursesubdirs
+Source: "{#GeoDaBuild}\bin\Release\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
+Source: "{#GeoDaBuild}\VC_redist.x64.exe"; DestDir: "{app}"; Flags: dontcopy
+Source: "{#GeoDaBuild}\bin\Release\*.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "{#GeoDaBuild}\bin\Release\*.cl"; DestDir: "{app}"
 ; Add lang data back to {app} so they can be copied to other new windows users
 Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{app}\lang"; Flags: recursesubdirs
 Source: "..\..\..\..\spreg_engine\manifest\*"; DestDir: "{app}\spreg_engine\manifest"; Flags: recursesubdirs
 Source: "..\..\..\..\spreg_engine\solver\*"; DestDir: "{app}\spreg_engine\solver"; Flags: recursesubdirs
-Source: "..\..\..\CommonDistFiles\gdaldata\*"; DestDir: "{app}\data"; Flags: recursesubdirs
+Source: "{#GeoDaBuild}\bin\Release\data\*"; DestDir: "{app}\data"; Flags: recursesubdirs
 
 ;Source: "Readme.txt"; DestDir: "{app}"; Flags: isreadme
 
@@ -148,10 +138,8 @@ begin
   Result := Is64BitInstallMode and (ProcessorArchitecture = paX64);
 end;
 
-function VCRedistNeedsInstall: Boolean;
-begin
-  Result := not RegKeyExists(HKLM,'SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\X64');
-end;
+#define RuntimeArch "x64"
+#include "..\vc_runtime.iss"
 
 function IsGeoDaInstalled: Boolean;
 begin
@@ -1505,4 +1493,4 @@ end;
 Filename: "{app}\lang\config.ini"; Section: "Translation"; Key: "Language"; String: {code:getLangCode|{app}}
 
 [Run]
-Filename: {tmp}\VC_redist.x64.exe; StatusMsg: Installing Visual C++ Redistributable for Visual Studio 2019 (14.28.29913.0)...; Check: VCRedistNeedsInstall
+Filename: {tmp}\VC_redist.x64.exe; StatusMsg: Installing Visual C++ Redistributable ({#RedistVersion})...; Check: VCRedistNeedsInstall

@@ -1,20 +1,21 @@
-# Dependencies
+# Windows dependencies
 
-boost 1.75
-wxWidgets 3.1.4
-JSON Spirit v4.08
-CLAPACK 3.1.1
-Eigen3
-Spectra v0.8.0
-OpenCL
+[build.ps1](build.ps1) pins the vcpkg checkout for GDAL, curl, zlib, Eigen
+and OpenCL. All targets compile upstream Boost 1.88 and wxWidgets 3.1.4.
+The build verifies SHA-256 before extracting these sources and the GeoDa
+CLAPACK 3.1.1 source archive. It applies the wxWidgets setup headers and
+MSVC project files from `dep/` and compiles them for the selected target.
+CMake fetches json_spirit 4.08 and Spectra 0.8.0.
 
-gdal / curl / zlib: built from source with vcpkg, pinned to the VCPKG_COMMIT in
-.github/workflows/windows_build.yml for reproducible builds. Modern GDAL with
-the Parquet and Arrow OGR drivers in the x64 build; the old gisinternals
-release-1911 SDK was GDAL 3.0.4 (2019) and had no Parquet/Arrow drivers. See
-.github/workflows/windows_build.yml for the per-architecture feature set
-(note: the valid feature names come from ports/gdal/vcpkg.json of the pinned
-commit -- e.g. the LZMA feature is `lzma`, and there is no `odbc` feature).
+The GDAL libkml dependency installs a partial Boost. The script removes
+its CMake wrapper and headers within the private vcpkg tree so FindBoost
+uses the complete static build. The ARM64 cross build bootstraps b2 with
+the host x64 compiler. Only the resulting libraries target ARM64.
+
+[package.ps1](package.ps1) obtains the target's VC redistributable from
+Visual Studio 2022 or Microsoft's VS 17 download channel. It verifies the
+Microsoft signature and passes the runtime version to Inno Setup. The old
+executables beside the installer definitions are unused.
 
 Driver coverage vs the old SDK:
 - New: Parquet, Arrow (x64 only; Apache Arrow C++ does not build for 32-bit
@@ -22,23 +23,6 @@ Driver coverage vs the old SDK:
 - Dropped: the old SDK's FileGDB (Esri), MSSQLSpatial and OCI plugin DLLs are
   not produced by vcpkg. The PostgreSQL driver is compiled into gdal.dll via
   the `postgresql` feature.
-
-Boost shadowing: the GDAL `libkml` feature pulls the vcpkg boost metaport into
-the installed tree, and its boost-uninstall port installs
-`share/boost/vcpkg-cmake-wrapper.cmake` + `share/boost/BoostConfig.cmake`.
-That wrapper forces `Boost_NO_BOOST_CMAKE=OFF` and routes `find_package(Boost)`
-to the vcpkg BoostConfig, which does per-component `find_package(boost_<comp>)`
-and fails because only libkml's minimal boost subset is installed (no
-boost_thread, etc.). GeoDa links its own static Boost 1.75 (temp/boost,
--vc142), so the "Build GeoDa" step deletes
-`installed/<triplet>/share/boost` and `installed/<triplet>/include/boost`
-before configuring; with include/boost gone the vcpkg toolchain's special Boost
-branch is skipped and find_package(Boost) falls through to the classic
-FindBoost module using -DBoost_ROOT/-DBoost_LIBRARY_DIR/-DBoost_COMPILER=-vc142.
-ARM64 builds Boost 1.88 from source (the prebuilt libs are x86/x64 only), so
-it passes `-DBoost_COMPILER=-vc143` and `-DBoost_NO_BOOST_CMAKE=ON` (the 1.88
-install ships a BoostConfig.cmake that points at the pre-relocation header
-directory).
 
 Minimum OS: vcpkg builds with the VS2022 (v143) toolset targeting the current
 Windows SDK, so the bundled GDAL/Arrow/curl DLLs and GeoDa.exe require
@@ -48,7 +32,7 @@ Windows 7.
 
 First cold build compiles the full GDAL dependency tree (geos, hdf5, netcdf,
 Arrow, ...) from source and can take 2-4h on a 2-core GitHub runner; warm runs
-restore the vcpkg tree and binary cache from actions/cache. The PROJ database
+restore the completed dependency tree from actions/cache. The PROJ database
 is bundled from the vcpkg PROJ that GDAL links
 (`installed/<triplet>/share/proj`): PROJ 9 refuses the old PROJ <= 6.1
 `proj.db` that used to live in `CommonDistFiles/proj` (removed). The Build

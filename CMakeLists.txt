@@ -12,7 +12,7 @@
 #   * Boost (>= 1.66: thread, date_time, system, chrono, atomic, regex)
 #   * Eigen3 (>= 3.3; not version-pinned in find_package so it works with both
 #     the 3.x series from apt and the 5.x series now shipped by homebrew)
-#   * CLAPACK -- see GEODA_CLAPACK_DIR / GEODA_USE_CLAPACK_EXTERNAL below
+#   * CLAPACK -- see GEODA_CLAPACK_PATH / GEODA_USE_CLAPACK_EXTERNAL below
 #
 # json_spirit and Spectra are fetched automatically.
 
@@ -24,21 +24,9 @@ if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)
 endif()
 
-# version.h is the source of truth for the release version (the CI workflows
-# read it too); parse it here so the bundle metadata cannot drift again.
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.h" _geoda_version_lines
-  REGEX "^const int version_(major|minor|build) = [0-9]+;")
-foreach(_part major minor build)
-  string(REGEX MATCH "version_${_part} = ([0-9]+)" _match "${_geoda_version_lines}")
-  # Compare against "" rather than testing truthiness: a component of 0
-  # (e.g. version 2.0.0) would otherwise be treated as a failed match.
-  if("${CMAKE_MATCH_1}" STREQUAL "")
-    message(FATAL_ERROR "Could not read version_${_part} from version.h")
-  endif()
-  set(GEODA_VERSION_${_part} "${CMAKE_MATCH_1}")
-endforeach()
-
-project(geoda VERSION ${GEODA_VERSION_major}.${GEODA_VERSION_minor}.${GEODA_VERSION_build}
+include(BuildTools/version.cmake)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.h")
+project(geoda VERSION ${GEODA_VERSION}
   LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 14)
@@ -54,10 +42,15 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 option(GEODA_BUILD_TESTS "Build GeoDa unit tests" OFF)
 option(GEODA_REGENERATE_XRC "Regenerate rc/GdaAppResources.cpp from the .xrc files via wxrc" OFF)
-option(GEODA_USE_CLAPACK_EXTERNAL "Download and build CLAPACK from source (off by default; see GEODA_CLAPACK_PATH)" OFF)
 
 set(GEODA_CLAPACK_PATH "" CACHE PATH
   "Directory containing the prebuilt CLAPACK static libs (lapack.a, blas.a, libf2c.a on Unix; clapack.lib, BLAS.lib, libf2c.lib on Windows)")
+
+set(_build_clapack OFF)
+if(UNIX AND NOT GEODA_CLAPACK_PATH)
+  set(_build_clapack ON)
+endif()
+option(GEODA_USE_CLAPACK_EXTERNAL "Download and build CLAPACK from source" ${_build_clapack})
 
 # ---------------------------------------------------------------------------
 # Dependencies
@@ -73,10 +66,8 @@ find_package(wxWidgets REQUIRED COMPONENTS
   base core net xml html adv aui propgrid richtext ribbon stc gl xrc qa webview)
 find_package(Boost 1.66 REQUIRED COMPONENTS thread date_time chrono atomic regex)
 find_package(GDAL REQUIRED)        # GDAL::GDAL
-# Eigen3: config mode first (brew/apt ship Eigen3Config.cmake); fall back to
-# locating the headers directly. The Windows eigen3.zip ships headers only and
-# CMake >= 3.30 no longer ships FindEigen3.cmake, so the module fallback is
-# gone. EIGEN3_INCLUDE_DIR is passed explicitly by the Windows workflow.
+# Prefer packaged Eigen (including vcpkg). Retain the include-directory
+# override for local builds that only have headers.
 find_package(Eigen3 QUIET NO_MODULE)
 if(NOT TARGET Eigen3::Eigen)
   if(NOT EIGEN3_INCLUDE_DIR)
@@ -105,7 +96,8 @@ endif()
 # json_spirit - small JSON lib with an old CMakeLists that also builds demos/
 # tests, so populate the source and build our own static library from it.
 FetchContent_Declare(json_spirit
-  URL https://github.com/GeoDaCenter/software/releases/download/v2000/json_spirit_v4.08.zip)
+  URL https://github.com/GeoDaCenter/software/releases/download/v2000/json_spirit_v4.08.zip
+  URL_HASH SHA256=082798e46b3ee4c2b9613c212308f770cd9988c7a08b8ae3c345bf64fdad125f)
 FetchContent_GetProperties(json_spirit)
 if(NOT json_spirit_POPULATED)
   FetchContent_Populate(json_spirit)
@@ -121,7 +113,8 @@ set_target_properties(json_spirit PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Spectra - header-only eigen solvers; no CMakeLists at v0.8.0.
 FetchContent_Declare(spectra
-  URL https://github.com/yixuan/spectra/archive/refs/tags/v0.8.0.zip)
+  URL https://github.com/yixuan/spectra/archive/refs/tags/v0.8.0.zip
+  URL_HASH SHA256=4acaea27692e3ad8c70815c606ca5a7bffb97dd9cc469da91764480bcb4f6edb)
 FetchContent_GetProperties(spectra)
 if(NOT spectra_POPULATED)
   FetchContent_Populate(spectra)
@@ -133,7 +126,7 @@ set(SPECTRA_INCLUDE_DIR "${spectra_SOURCE_DIR}/include")
 #
 # Not a system package. Two ways to satisfy it:
 #   1. GEODA_CLAPACK_PATH  - point at a prebuilt set of static libs.
-#      On macOS this defaults to the prebuilt copy in BuildTools/macosx/temp.
+#      macOS can reuse the legacy local copy when the source build is off.
 #   2. GEODA_USE_CLAPACK_EXTERNAL=ON - download the official CLAPACK 3.2.1
 #      tarball and build it (same source build.sh used to run).
 # ---------------------------------------------------------------------------
@@ -166,6 +159,7 @@ TMGLIB = tmglib.a
   include(ExternalProject)
   ExternalProject_Add(clapack_ext
     URL https://www.netlib.org/clapack/clapack-3.2.1-CMAKE.tgz
+    URL_HASH SHA256=0b3f782bc24845d85f36bafbff0f2f1384dc72df730fda4e7924ec1a70baca5a
     PREFIX "${CMAKE_BINARY_DIR}/_deps/clapack"
     SOURCE_DIR "${GEODA_CLAPACK_SRC_DIR}"
     CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E copy_if_different

@@ -40,7 +40,7 @@ Name: "{userappdata}\GeoDa\basemap_cache";  Permissions: users-modify
 Name: "{userappdata}\GeoDa\lang";  Permissions: users-modify
 
 [Files]
-Source: "..\..\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"
+Source: "{#GeoDaBuild}\bin\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"
 Source: "..\..\..\CommonDistFiles\GeoDa.ico"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\copyright.txt"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\GPLv3.txt"; DestDir: "{app}"
@@ -49,25 +49,17 @@ Source: "..\..\..\CommonDistFiles\cache.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.json"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\web_plugins\*"; DestDir: "{app}\web_plugins"; Flags: recursesubdirs
-Source: "..\..\vcpkg\installed\x86-windows\share\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
-
-
-Source: "VC_redist.x86.exe"; DestDir: "{app}"; Flags: dontcopy
-Source: "..\..\temp\OpenCL\sdk\bin\x86\OpenCL.dll"; DestDir: "{app}"
-; wxWidgets is built non-monolithic (MONOLITHIC=0) so CMake's FindwxWidgets can
-; resolve per-component libs; package every split DLL from the build dir.
-Source: "..\..\temp\wxWidgets\lib\vc_dll\*.dll"; DestDir: "{app}"
-; GDAL and its runtime dependencies come from the vcpkg-installed tree.
-; (x86 is built without the Arrow/Parquet drivers; see windows_build.yml.)
-Source: "..\..\vcpkg\installed\x86-windows\bin\*.dll"; DestDir: "{app}"
-Source: "..\..\..\..\Algorithms\lisa_kernel.cl"; DestDir: "{app}"
+Source: "{#GeoDaBuild}\bin\Release\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
+Source: "{#GeoDaBuild}\VC_redist.x86.exe"; DestDir: "{app}"; Flags: dontcopy
+Source: "{#GeoDaBuild}\bin\Release\*.dll"; DestDir: "{app}"
+Source: "{#GeoDaBuild}\bin\Release\*.cl"; DestDir: "{app}"
 Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{userappdata}\GeoDa\lang"; Flags: recursesubdirs
 Source: "..\..\..\..\internationalization\lang\config.ini"; DestDir: "{userappdata}\GeoDa\lang"
 ; Add lang data back to {app} so they can be copied to other new windows users
 Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{app}\lang"; Flags: recursesubdirs
 Source: "..\..\..\..\spreg_engine\manifest\*"; DestDir: "{app}\spreg_engine\manifest"; Flags: recursesubdirs
 Source: "..\..\..\..\spreg_engine\solver\*"; DestDir: "{app}\spreg_engine\solver"; Flags: recursesubdirs
-Source: "..\..\..\CommonDistFiles\gdaldata\*"; DestDir: "{app}\data"; Flags: recursesubdirs
+Source: "{#GeoDaBuild}\bin\Release\data\*"; DestDir: "{app}\data"; Flags: recursesubdirs
 
 ;Source: "Readme.txt"; DestDir: "{app}"; Flags: isreadme
 
@@ -107,10 +99,8 @@ var
   SkipOldUninstaller: Boolean;
   AclCheckInconclusive: Boolean;
 
-function VCRedistNeedsInstall: Boolean;
-begin
-  Result := not RegKeyExists(HKLM,'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X86');
-end;
+#define RuntimeArch "x86"
+#include "..\vc_runtime.iss"
 
 
 
@@ -1172,4 +1162,4 @@ end;
 Filename: "{userappdata}\GeoDa\lang\config.ini"; Section: "Translation"; Key: "Language"; String: {code:getLangCode|{userappdata}\GeoDa}
 
 [Run]
-Filename: {tmp}\VC_redist.x86.exe; StatusMsg: Installing Visual C++ Redistributable for Visual Studio 2019 (14.28.29913.0)...; Check: VCRedistNeedsInstall
+Filename: {tmp}\VC_redist.x86.exe; StatusMsg: Installing Visual C++ Redistributable ({#RedistVersion})...; Check: VCRedistNeedsInstall

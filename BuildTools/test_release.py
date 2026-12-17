@@ -1,0 +1,112 @@
+"""Offline release checks. Run with python3 BuildTools/test_release.py."""
+import contextlib
+import io
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from verify_release import installers, verify
+
+
+TOOLS = Path(__file__).resolve().parent
+
+
+class ReleaseTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.tools = self.root / 'BuildTools'
+        windows = self.tools / 'windows'
+        windows.mkdir(parents=True)
+        self.updater = windows / 'update_installer_version.py'
+        shutil.copy(TOOLS / 'windows' / self.updater.name, self.updater)
+        shutil.copy(TOOLS / 'version.cmake', self.tools)
+        for path in (TOOLS / 'windows' / 'installer').glob('*/*.iss'):
+            dest = windows / 'installer' / path.parent.name / path.name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(path, dest)
+        (self.root / 'version.h').write_text(
+            'const int version_major = 2;\nconst int version_minor = 0;\n'
+            'const int version_build = 0;\n')
+        self.env_file = self.root / 'github_env'
+        self.env = dict(os.environ, GITHUB_ENV=str(self.env_file),
+                        GITHUB_REF_TYPE='tag', GITHUB_REF_NAME='v2.0.0')
+
+    def test_new_version(self):
+        for _ in range(2):  # rerunning the updater must also succeed
+            subprocess.run([sys.executable, self.updater], check=True, env=self.env)
+        self.assertIn('GEODA_VER=2.0.0', self.env_file.read_text().splitlines())
+        names = []
+        for path in self.tools.glob('windows/installer/*/*.iss'):
+            lines = path.read_bytes().splitlines()
+            self.assertIn(b'AppVersion=2.0.0', lines)
+            names.extend(line.split(b'=')[1].decode() + '.exe' for line in lines
+                         if line.startswith(b'OutputBaseFilename='))
+        self.assertEqual(len(names), 5)
+        self.assertCountEqual(names, [Path(f).name for f in installers('2.0.0')
+                                      if f.endswith('.exe')])
+
+    def test_windows_installer_inputs(self):
+        for path in self.tools.glob('windows/installer/*/*.iss'):
+            arch = {'32bit': 'x86', '64bit': 'x64', 'arm64': 'arm64'}[path.parent.name]
+            text = path.read_text()
+            self.assertIn(f'#define RuntimeArch "{arch}"', text)
+            self.assertIn(r'#include "..\vc_runtime.iss"', text)
+            sources = [line.split('"')[1] for line in text.splitlines()
+                       if line.startswith('Source:')]
+            self.assertIn(r'{#GeoDaBuild}\VC_redist.' + arch + '.exe', sources)
+            for suffix in ['GeoDa.exe', '*.dll', '*.cl', 'proj\\*', 'data\\*']:
+                self.assertIn('{#GeoDaBuild}\\bin\\Release\\' + suffix, sources)
+            self.assertFalse(any(s.startswith('VC_redist.') or '\\temp\\' in s
+                                 for s in sources))
+
+    def test_mismatched_tag(self):
+        self.env['GITHUB_REF_NAME'] = 'v2.0.1'
+        result = subprocess.run(['cmake', '-P', self.tools / 'version.cmake'],
+                                env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('does not match', result.stderr)
+        self.assertFalse(self.env_file.exists())
+
+    def test_missing_output_name(self):
+        path = self.tools / 'windows/installer/arm64/GeoDa.iss'
+        path.write_bytes(b'AppVersion=1.22.2\n')
+        result = subprocess.run([sys.executable, self.updater], env=self.env,
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('OutputBaseFilename', result.stderr)
+
+    def test_artifacts_and_draft(self):
+        directory = self.root / 'artifacts'
+        assets = []
+        for relative in installers('2.0.0'):
+            path = directory / relative
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b'abc')
+            assets.append(dict(name=path.name, state='uploaded', size=3))
+        self.assertEqual(len(assets), 8)
+        self.assertIn('GeoDa2.0.0-arm64-Installer.dmg', [a['name'] for a in assets])
+        self.assertIn('GeoDa2.0.0-x86_64-Installer.dmg', [a['name'] for a in assets])
+        with contextlib.redirect_stdout(io.StringIO()):
+            verify(directory, '2.0.0', dict(isDraft=True, assets=assets))
+            for incomplete in (assets[:-1], assets[:-1] + [dict(assets[-1], size=1)],
+                               assets[:-1] + [dict(assets[-1], state='starter')]):
+                with self.assertRaises(ValueError):
+                    verify(directory, '2.0.0', dict(isDraft=True, assets=incomplete))
+            with self.assertRaises(ValueError):
+                verify(directory, '2.0.1')
+            path.write_bytes(b'')
+            with self.assertRaisesRegex(ValueError, 'Empty'):
+                verify(directory, '2.0.0')
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, 'Missing'):
+                verify(directory, '2.0.0')
+
+
+if __name__ == '__main__':
+    unittest.main()

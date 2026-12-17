@@ -1,26 +1,23 @@
-**Build instructions**
+# macOS builds
 
-GeoDa builds with the root `CMakeLists.txt`; the CI build is
-[`.github/workflows/osx_build.yml`](../../.github/workflows/osx_build.yml).
+Install Xcode Command Line Tools, Homebrew and CMake. From the repository
+root, run the same command as the [macOS workflow](../../.github/workflows/osx_build.yml).
 
-Dependencies come from Homebrew: `brew install wxwidgets boost eigen gdal`.
-Homebrew no longer supports Intel macOS, so on x86_64 the CI installs GDAL
-from conda-forge and passes `-DGDAL_INCLUDE_DIR`/`-DGDAL_LIBRARY`.
-
-Configure and build:
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-  -DGEODA_USE_CLAPACK_EXTERNAL=ON \
-  -DGEODA_PROJ_DATA_DIR="$(brew --prefix proj)/share/proj"
-cmake --build build -j"$(sysctl -n hw.ncpu)"
+```sh
+cmake -P BuildTools/build.cmake
 ```
+
+[build.sh](../build.sh) installs missing Homebrew packages and runs CMake
+with Ninja. On Intel Macs, it downloads a checksum-verified micromamba and
+installs GDAL and PROJ together from conda-forge in `build/auto/gdal`.
+On Apple Silicon both come from Homebrew. To reuse installed dependencies
+without package installation, use `cmake -DGEODA_SKIP_INSTALL=ON -P BuildTools/build.cmake`.
 
 `GEODA_PROJ_DATA_DIR` must point at the `share/proj` directory of the PROJ
 version GeoDa links (PROJ 9 rejects the old pre-6.2 `proj.db`). The build
 stages the database, `proj.ini`, the dictionary and the small datum-shift
 files from it, but not Homebrew's full optional PROJ-data grid set (several
-hundred MB). It lands in `build/bin/GeoDa.app/Contents/Resources/proj`, the
+hundred MB). It lands in `build/auto/bin/GeoDa.app/Contents/Resources/proj`, the
 non-system dylibs are copied into `Contents/Frameworks`, and the bundle is
 ad-hoc signed so it runs locally. `BuildTools/verify_proj_db.py` checks the
 staged database.

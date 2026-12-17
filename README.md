@@ -12,15 +12,17 @@ Since its initial release in February 2003, GeoDa's user numbers have increased 
 
 # Build GeoDa #
 
-Please read the detail instructions under directory BuildTools/
+Run this command at the repository root with CMake 3.16+ and a native toolchain.
 
-[Windows](BuildTools/windows/readme.md)
+```sh
+cmake -P BuildTools/build.cmake
+```
 
-[Mac OSX](BuildTools/macosx/readme.md)
-
-[Linux/Ubuntu](BuildTools/ubuntu/readme.md)
-
-Note:  contributions of build scripts under other platforms are welcomed, please follow the structure of building script under BuildTools/.
+This installs dependencies through Homebrew or apt on supported Unix hosts.
+Windows builds use a private dependency tree. The same command runs in CI.
+See [Windows](BuildTools/windows/readme.md), [macOS](BuildTools/macosx/readme.md)
+and [Ubuntu](BuildTools/ubuntu/readme.md) for prerequisites and options.
+For a release rehearsal, see [RELEASE_WORKFLOW.md](RELEASE_WORKFLOW.md).
 
 # Editing the MCP skill #
 
