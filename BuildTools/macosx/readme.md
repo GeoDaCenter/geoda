@@ -13,6 +13,11 @@ installs GDAL and PROJ together from conda-forge in `build/auto/gdal`.
 On Apple Silicon both come from Homebrew. To reuse installed dependencies
 without package installation, use `cmake -DGEODA_SKIP_INSTALL=ON -P BuildTools/build.cmake`.
 
+CMake uses `share/gdal` under the selected GDAL library prefix. An explicit
+`GEODA_GDAL_DATA_DIR` can supply a nonstandard location. The app contains a
+single PROJ database. The bundling step verifies all non-system references
+recursively and fails if any still rely on the build machine.
+
 `GEODA_PROJ_DATA_DIR` must point at the `share/proj` directory of the PROJ
 version GeoDa links (PROJ 9 rejects the old pre-6.2 `proj.db`). The build
 stages the database, `proj.ini`, the dictionary and the small datum-shift

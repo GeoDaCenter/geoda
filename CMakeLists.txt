@@ -126,7 +126,6 @@ set(SPECTRA_INCLUDE_DIR "${spectra_SOURCE_DIR}/include")
 #
 # Not a system package. Two ways to satisfy it:
 #   1. GEODA_CLAPACK_PATH  - point at a prebuilt set of static libs.
-#      macOS can reuse the legacy local copy when the source build is off.
 #   2. GEODA_USE_CLAPACK_EXTERNAL=ON - download the official CLAPACK 3.2.1
 #      tarball and build it (same source build.sh used to run).
 # ---------------------------------------------------------------------------
@@ -189,23 +188,9 @@ TMGLIB = tmglib.a
     "${GEODA_CLAPACK_SRC_DIR}/blas.a"
     "${GEODA_CLAPACK_SRC_DIR}/libf2c.a")
 else()
-  if(NOT GEODA_CLAPACK_PATH AND APPLE)
-    # Convenience default for local macOS development.
-    set(_geoda_default_clapack "${CMAKE_SOURCE_DIR}/BuildTools/macosx/temp/CLAPACK-3.2.1")
-    if(EXISTS "${_geoda_default_clapack}/lapack.a")
-      set(GEODA_CLAPACK_PATH "${_geoda_default_clapack}" CACHE PATH "" FORCE)
-    endif()
-  endif()
-
   if(NOT GEODA_CLAPACK_PATH)
     message(FATAL_ERROR
-"GEODA_CLAPACK_PATH is not set. GeoDa links against prebuilt CLAPACK static
-libs (LAPACK/BLAS/libf2c translated to C). Provide the directory containing
-lapack.a, blas.a and libf2c.a (macOS/Linux) or clapack.lib, BLAS.lib and
-libf2c.lib (Windows), or pass -DGEODA_USE_CLAPACK_EXTERNAL=ON to build it
-from source. The legacy build.sh script built it as:
-    make f2clib; make blaslib; make -C INSTALL; make -C SRC; cp F2CLIBS/libf2c.a .
-on the official CLAPACK 3.2.1 tarball.")
+      "Provide GEODA_CLAPACK_PATH or use cmake -P BuildTools/build.cmake to prepare CLAPACK.")
   endif()
 
   add_library(clapack INTERFACE)
@@ -253,6 +238,10 @@ endforeach()
 list(FILTER GEODA_SOURCES EXCLUDE REGEX "[\\\\/]gdiam_test\\.cpp$")
 
 add_executable(geoda WIN32 MACOSX_BUNDLE ${GEODA_SOURCES})
+set_property(TARGET geoda APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/BuildTools/stage_gdal.cmake")
+if(APPLE)
+  set_property(TARGET geoda APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/BuildTools/macosx/bundle_dylibs.py")
+endif()
 if(WIN32)
   target_sources(geoda PRIVATE "${CMAKE_SOURCE_DIR}/GeoDa.rc")
 endif()
@@ -350,6 +339,26 @@ else()
   endif()
 endif()
 
+# Match the GDAL data to the selected library. Intel Macs use a private
+# conda prefix even if a Homebrew gdal-config is also present on PATH.
+set(GEODA_GDAL_DATA_DIR "" CACHE PATH "Data files for the linked GDAL (share/gdal)")
+if(NOT GEODA_GDAL_DATA_DIR)
+  get_filename_component(_gdal_libdir "${GDAL_LIBRARY}" DIRECTORY)
+  get_filename_component(_gdal_prefix "${_gdal_libdir}" DIRECTORY)
+  if(EXISTS "${_gdal_prefix}/share/gdal/gdalvrt.xsd" OR APPLE)
+    set(GEODA_GDAL_DATA_DIR "${_gdal_prefix}/share/gdal")
+  elseif(UNIX AND EXISTS "/usr/share/gdal/gdalvrt.xsd")
+    set(GEODA_GDAL_DATA_DIR "/usr/share/gdal")
+  else()
+    # Some GDAL packages embed resources and omit the standalone files.
+    set(GEODA_GDAL_DATA_DIR "${CMAKE_SOURCE_DIR}/BuildTools/CommonDistFiles/gdaldata")
+  endif()
+endif()
+if(NOT EXISTS "${GEODA_GDAL_DATA_DIR}/gdalvrt.xsd")
+  message(FATAL_ERROR "Missing GDAL data in ${GEODA_GDAL_DATA_DIR}. Set GEODA_GDAL_DATA_DIR.")
+endif()
+message(STATUS "GDAL data: ${GEODA_GDAL_DATA_DIR}")
+
 # PROJ data (proj.db, proj.ini and the datum grids) must come from the PROJ
 # version GeoDa actually links. PROJ 9 refuses a database written before the
 # DATABASE.LAYOUT.VERSION metadata existed, and the old checked-in
@@ -433,8 +442,9 @@ add_custom_command(TARGET geoda POST_BUILD
     "${CMAKE_SOURCE_DIR}/internationalization/lang" "${GEODA_RUNTIME_DEST}/lang"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
     "${CMAKE_SOURCE_DIR}/BuildTools/CommonDistFiles/web_plugins" "${GEODA_RUNTIME_DEST}/web_plugins"
-  COMMAND "${CMAKE_COMMAND}" -E copy_directory
-    "${CMAKE_SOURCE_DIR}/BuildTools/CommonDistFiles/gdaldata" "${GEODA_RUNTIME_DEST}/${GEODA_GDALDATA_DIR}"
+  COMMAND "${CMAKE_COMMAND}"
+    "-Dsource=${GEODA_GDAL_DATA_DIR}" "-Ddestination=${GEODA_RUNTIME_DEST}/${GEODA_GDALDATA_DIR}"
+    -P "${CMAKE_SOURCE_DIR}/BuildTools/stage_gdal.cmake"
   # The spreg engine manager reads the shipped manifest and runs the solver
   # from beside the binary (GenUtils::GetExeDir / GetResourceDir); the engine
   # archives themselves are downloaded on demand and live under

@@ -9,6 +9,9 @@ import sys
 import tempfile
 import unittest
 
+from unittest.mock import patch
+
+from macosx import bundle_dylibs
 from verify_release import installers, verify
 
 
@@ -50,6 +53,35 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(len(names), 5)
         self.assertCountEqual(names, [Path(f).name for f in installers('2.0.0')
                                       if f.endswith('.exe')])
+
+    def test_gdal_staging(self):
+        source = self.root / 'share/gdal'
+        (source / 'proj').mkdir(parents=True)
+        (source / 'proj/proj.db').write_text('old')
+        (source / 'gdalvrt.xsd').write_text('current')
+        (source / 'GDALConfig.cmake').touch()
+        for path in ('GeoDa.app/Contents/Resources/gdaldata', 'Release/data', 'gdaldata'):
+            dest = self.root / 'bin' / path
+            (dest / 'proj').mkdir(parents=True)
+            (dest / 'proj/proj.db').touch()
+            subprocess.run(['cmake', f'-Dsource={source}', f'-Ddestination={dest}',
+                            '-P', TOOLS / 'stage_gdal.cmake'], cwd=self.root, check=True)
+            self.assertEqual(list(dest.iterdir()), [dest / 'gdalvrt.xsd'])
+            self.assertEqual((dest / 'gdalvrt.xsd').read_text(), 'current')
+
+    def test_macos_bundled_libraries(self):
+        frameworks = self.root / 'Frameworks'
+        frameworks.mkdir()
+        library = frameworks / 'local.dylib'
+        library.touch()
+        refs = {'GeoDa': [bundle_dylibs.NEW_REF + library.name],
+                str(library): ['/usr/lib/libSystem.B.dylib']}
+        with patch.object(bundle_dylibs, 'otool_deps', side_effect=refs.__getitem__):
+            bundle_dylibs.verify_bundle('GeoDa', frameworks)
+            for missing in ['/opt/homebrew/lib/libgdal.dylib', bundle_dylibs.NEW_REF + 'absent.dylib']:
+                refs[str(library)] = [missing]
+                with self.assertRaisesRegex(RuntimeError, 'unbundled dependency'):
+                    bundle_dylibs.verify_bundle('GeoDa', frameworks)
 
     def test_windows_installer_inputs(self):
         for path in self.tools.glob('windows/installer/*/*.iss'):

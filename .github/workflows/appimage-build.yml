@@ -106,10 +106,7 @@ jobs:
           mkdir -p GeoDa.AppDir/usr/bin/Resources
           cp -a rc/*.xrc GeoDa.AppDir/usr/bin/Resources/
 
-          # Replace the fallback data with the full linked Ubuntu data sets.
-          mv GeoDa.AppDir/usr/bin/gdaldata build/fallback-gdaldata
-          mkdir -p GeoDa.AppDir/usr/bin/gdaldata
-          cp -a /usr/share/gdal/* GeoDa.AppDir/usr/bin/gdaldata/
+          test -s GeoDa.AppDir/usr/bin/gdaldata/gdalvrt.xsd
 
           # Bundle proj
           mkdir -p GeoDa.AppDir/usr/bin/proj

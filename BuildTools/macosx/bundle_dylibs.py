@@ -25,7 +25,7 @@ import shutil
 import subprocess
 import sys
 
-SYSTEM_PREFIXES = ("/usr/lib/", "/System/", "/usr/local/lib/libSystem")
+SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
 
 NEW_REF = "@executable_path/../Frameworks/"
 
@@ -94,6 +94,26 @@ def expand_path_var(path, current_dir, executable_dir):
     if path.startswith("@executable_path/"):
         return os.path.join(executable_dir, path[len("@executable_path/"):])
     return path
+
+
+def verify_bundle(binary, frameworks):
+    """Fail before signing if a non-system reference escapes the app or is missing."""
+    pending = [binary]
+    checked = set()
+    while pending:
+        path = pending.pop()
+        if path in checked:
+            continue
+        checked.add(path)
+        for dep in otool_deps(path):
+            if dep.startswith(SYSTEM_PREFIXES):
+                continue
+            name = os.path.basename(dep)
+            dest = os.path.join(frameworks, name)
+            if dep != NEW_REF + name or not os.path.isfile(dest) or os.path.islink(dest):
+                raise RuntimeError(f"{path} has an unbundled dependency: {dep}")
+            pending.append(dest)
+    log(f"verified {len(checked) - 1} bundled dependencies")
 
 
 def main():
@@ -169,6 +189,8 @@ def main():
         # Re-process in case -id changed nothing about deps; then sign.
         process(dylib)
         sign_dylib(dylib, codesign_id)
+
+    verify_bundle(binary, frameworks)
 
     # The main binary was rewritten in place; sign it too so the app launches.
     sign_dylib(binary, codesign_id)
