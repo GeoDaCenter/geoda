@@ -52,7 +52,11 @@ recent data source points to the installed app's `samples.sqlite` database.
 [The GUI test](BuildTools/test_installed_map.py) uses GeoDa's local MCP
 endpoint to check for 77 Chicago Community Areas, open a five-class
 population map and verify that every class appears on the rendered canvas.
-A failed install, launch or map check blocks assembly and publication.
+It then runs `regress/classic` on `medinc` using `unemprt` and `lt_high`.
+Both the intercept and no-intercept models must match independent reference
+coefficients and standard errors. The intercept model also checks R²,
+adjusted R² and the F statistic. A failed install, launch, map or regression
+check blocks assembly and publication.
 
 ## Publish
 

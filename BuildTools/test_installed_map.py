@@ -3,6 +3,7 @@ import base64
 import ctypes
 from ctypes import wintypes
 import json
+import math
 import sqlite3
 from pathlib import Path
 import subprocess
@@ -115,6 +116,41 @@ def check_map():
             raise RuntimeError('Empty or incomplete map')
 
 
+def check_ols():
+    # Independent reference from the 77 Chicago rows, solving X'X b = X'y
+    # with 60-digit decimal elimination. SE² = diag(inv(X'X)) * RSS/(n-p).
+    # GeoDa uses CLAPACK SVD. Check both paths so omitting or always adding
+    # the intercept cannot silently shift the coefficient labels.
+    predictors = ['unemprt', 'lt_high']
+    for intercept, coefficients, errors in (
+        (True, [100309.15931436545, -2599.369515101631, -1041.399050750313],
+         [3596.737648665037, 250.0797029032574, 178.4569211499277]),
+        (False, [757.4347409392371, 1743.4009264610954],
+         [738.7446494399662, 498.4506873976244]),
+    ):
+        args = {'dependent': 'medinc', 'independent': predictors,
+                'include_constant': intercept}
+        result = mcp.call_tool('regress/classic', args)
+        print('Chicago OLS', result, flush=True)
+        names = (['CONSTANT'] if intercept else []) + predictors
+        if (not result['ok'] or result['num_obs'] != 77 or result['names'] != names
+                or result['num_vars'] != len(names) or result['include_constant'] != intercept):
+            raise RuntimeError('Unexpected Chicago OLS model')
+        expected = {'coefficients': coefficients, 'std_errors': errors}
+        if intercept:
+            expected.update(r_squared=0.7311186659517073,
+                            r_squared_adjusted=0.7238516028693209,
+                            f_stat=100.60717206704491)
+        for key, reference in expected.items():
+            actual = result[key]
+            if not isinstance(reference, list):
+                actual, reference = [actual], [reference]
+            if len(actual) != len(reference) or not all(
+                    math.isclose(a, b, rel_tol=1e-8, abs_tol=1e-10)
+                    for a, b in zip(actual, reference)):
+                raise RuntimeError(f'OLS {key} mismatch: {actual} vs {reference}')
+
+
 def main(app, cpu):
     if sys.platform == 'win32':
         # Inno Setup itself is 32-bit. Check the installed payload.
@@ -162,6 +198,7 @@ def main(app, cpu):
         if sys.platform == 'darwin':
             check_mac_sample(app, status)
         check_map()
+        check_ols()
         if proc.poll() is not None or not mcp.call_tool('project/status', {}).get('open'):
             raise RuntimeError('GeoDa did not stay responsive')
     finally:

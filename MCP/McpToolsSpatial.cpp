@@ -2881,35 +2881,44 @@ json_spirit::Value McpRegressClassic(const McpToolContext& ctx,
             "Not enough valid observations for regression");
     }
 
-    double* Y = new double[m];
-    double** X = new double*[nX];
-    for (int c = 0; c < nX; ++c) X[c] = new double[m];
+    // As in RegressionDlg, the intercept is an actual column. The flag
+    // passed to classicalRegression only controls the diagnostics.
+    const int offset = include_constant ? 1 : 0;
+    const int ncoef = nX + offset;
+    std::vector<double> Y(m);
+    std::vector<std::vector<double> > design(ncoef, std::vector<double>(m, 1.0));
+    std::vector<double*> X(ncoef);
+    for (int c = 0; c < ncoef; ++c) X[c] = design[c].data();
     for (int r = 0; r < m; ++r) {
         int i = valid_rows[r];
         Y[r] = y[i];
-        for (int c = 0; c < nX; ++c) X[c][r] = x[c][i];
+        for (int c = 0; c < nX; ++c) X[c + offset][r] = x[c][i];
     }
 
-    DiagnosticReport dr(m, nX, include_constant, false, 0);
-    bool ok = classicalRegression(NULL, m, Y, m, X, nX, &dr,
-                                   include_constant, false, NULL, false);
+    DiagnosticReport dr(m, ncoef, include_constant, false, 1);
+    const bool ok = classicalRegression(NULL, m, Y.data(), m, X.data(), ncoef,
+                                        &dr, include_constant, false, NULL, false);
+    // release_Var leaves the two output arrays for the caller to own.
+    delete[] dr.GetResidual();
+    delete[] dr.GetYHAT();
+    if (!ok) {
+        dr.release_Var();
+        throw McpError(-32602, "OLS estimation failed");
+    }
 
     std::vector<json_spirit::Value> coeffs, sterrs, zvals, probs, names;
-    int ncoef = include_constant ? nX + 1 : nX;
     for (int i = 0; i < ncoef; ++i) {
         names.push_back(json_spirit::Value(
             (i == 0 && include_constant)
                 ? "CONSTANT"
-                : indep[i - (include_constant ? 1 : 0)].ToStdString()));
+                : indep[i - offset].ToStdString()));
         coeffs.push_back(json_spirit::Value(dr.GetCoefficient(i)));
         sterrs.push_back(json_spirit::Value(dr.GetStdError(i)));
         zvals.push_back(json_spirit::Value(dr.GetZValue(i)));
         probs.push_back(json_spirit::Value(dr.GetProbability(i)));
     }
 
-    for (int c = 0; c < nX; ++c) delete[] X[c];
-    delete[] X;
-    delete[] Y;
+    dr.release_Var();
 
     std::vector<json_spirit::Pair> r;
     r.push_back(P("ok", json_spirit::Value(ok)));
