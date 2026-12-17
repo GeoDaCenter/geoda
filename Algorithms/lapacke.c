@@ -33,7 +33,7 @@ void dposv(const int *n, const int *m, double *a, double *b) {
     lapack_int info = 0;
     lapack_int lda = nn;
     lapack_int ldb = nn;
-    dposv_('U', &nn, &mm, a, &lda, b, &ldb, &info);
+    dposv_("U", &nn, &mm, a, &lda, b, &ldb, &info);
     if( info < 0 ) {
         info = info - 1;
     }
@@ -57,7 +57,7 @@ void dsyevd(const int *n, double *a, double *x) {
     lapack_int liwork = -1;
 
     /* Query optimal working array(s) size */
-    dsyevd_('V', 'U', &nn, a, &lda, x, &work_query, &lwork, &iwork_query, &liwork, &info);
+    dsyevd_("V", "U", &nn, a, &lda, x, &work_query, &lwork, &iwork_query, &liwork, &info);
 
     liwork = (lapack_int)iwork_query;
     lwork = (lapack_int)work_query;
@@ -72,7 +72,7 @@ void dsyevd(const int *n, double *a, double *x) {
     info = 0;
     lda = (lapack_int)*n;
     nn = (lapack_int)*n;
-    dsyevd_('V', 'U', &nn, a, &lda, x, work, &lwork, iwork, &liwork, &info);
+    dsyevd_("V", "U", &nn, a, &lda, x, work, &lwork, iwork, &liwork, &info);
 
     LAPACKE_free( work );
     LAPACKE_free( iwork );

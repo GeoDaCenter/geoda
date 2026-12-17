@@ -2,10 +2,11 @@
 
 [build.ps1](build.ps1) pins the vcpkg checkout for GDAL, curl, zlib, Eigen
 and OpenCL. All targets compile upstream Boost 1.88 and wxWidgets 3.1.4.
-The build verifies SHA-256 before extracting these sources and the GeoDa
-CLAPACK 3.1.1 source archive. It applies the wxWidgets setup headers and
-MSVC project files from `dep/` and compiles them for the selected target.
-CMake fetches json_spirit 4.08 and Spectra 0.8.0.
+The build verifies SHA-256 before extracting the archives and applies
+the wxWidgets setup headers from `dep/`. CMake fetches json_spirit 4.08,
+Spectra 0.8.0 and [Netlib CLAPACK 3.2.1](../clapack/CMakeLists.txt).
+The three Windows architectures use the same f2c, BLAS and LAPACK sources
+as macOS and Linux. The old CLAPACK 3.1.1 VS projects are unused.
 
 The GDAL libkml dependency installs a partial Boost. The script removes
 its CMake wrapper and headers within the private vcpkg tree so FindBoost

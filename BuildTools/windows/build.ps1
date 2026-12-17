@@ -60,11 +60,7 @@ $temp = "$deps\temp"
 $vcpkg = "$deps\vcpkg"
 $installed = "$vcpkg\installed\$triplet"
 $wx = "$temp\wxWidgets"
-$clapack = "$temp\CLAPACK-3.1.1-VisualStudio"
 $boost = "$temp\boost"
-$software = 'https://github.com/GeoDaCenter/software/releases/download/v2000'
-
-$clapackLib = @{ x86='Win32'; x64='x64'; arm64='a64' }[$Target]
 
 function Install-Dependencies {
     New-Item -ItemType Directory -Force $temp | Out-Null
@@ -110,26 +106,11 @@ function Install-Dependencies {
         abi=ms pch=off variant=release link=static runtime-link=shared threading=multi --layout=versioned `
         --with-atomic --with-chrono --with-date_time --with-regex --with-system --with-thread install --prefix=..\boost
     Move-Item "$boost\include\boost-1_88\boost" "$boost\include\boost"
-    Set-Location $temp
-
-    Expand-Dependency "$software/CLAPACK-3.1.1-VisualStudio.zip" `
-        'a8d6acbbc1e987fc3718a67a67593b3f6c829694d2d105b46098d6273476b596'
-    Copy-Item "$PSScriptRoot\dep\CLAPACK-3.1.1-VisualStudio\*" $clapack -Recurse -Force
-    Set-Location $clapack
-    $msbuildArch = if ($Target -eq 'arm64') { 'ARM64' } else { $arch }
-    $toolset = 'vs2022'
-    foreach ($project in 'libf2c','BLAS\blas','clapack') {
-        msbuild.exe "clapack_$toolset.sln" "/t:${project}_$toolset" /p:Configuration=ReleaseDLL "/p:Platform=$msbuildArch"
-    }
-
-    foreach ($lib in 'libf2c.lib','BLAS.lib','clapack.lib') {
-        if (!(Test-Path "$clapack\LIB\$clapackLib\$lib")) { throw "CLAPACK did not produce $lib" }
-    }
 }
 
 # Refuse to reuse a partial build or a different recipe. Preserve the old
 # files for inspection, including on retry after a failed download.
-$overlays = Get-ChildItem "$PSScriptRoot\dep\wxWidgets", "$PSScriptRoot\dep\CLAPACK-3.1.1-VisualStudio" -Recurse -File | Sort-Object FullName
+$overlays = Get-ChildItem "$PSScriptRoot\dep\wxWidgets" -Recurse -File | Sort-Object FullName
 $recipe = (Get-FileHash $PSCommandPath).Hash + (($overlays | Get-FileHash).Hash -join '')
 if (!(Test-Path "$deps\.complete") -or (Get-Content "$deps\.complete" -Raw) -ne $recipe) {
     if (Test-Path $deps) { Rename-Item $deps "deps-old-$([guid]::NewGuid())" }
@@ -142,7 +123,7 @@ $wxLib = @{ x86='vc_dll'; x64='vc_x64_dll'; arm64='vc_arm64_dll' }[$Target]
 cmake -S $root -B $build -G 'Visual Studio 17 2022' -A $arch `
     "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake" "-DVCPKG_TARGET_TRIPLET=$triplet" `
     "-DwxWidgets_ROOT_DIR=$wx" "-DwxWidgets_LIB_DIR=$wx\lib\$wxLib" `
-    "-DGEODA_CLAPACK_PATH=$clapack\LIB\$clapackLib" `
+    -DGEODA_USE_CLAPACK_EXTERNAL=ON -DGEODA_BUILD_TESTS=ON `
     "-DBoost_ROOT=$boost" "-DBoost_LIBRARY_DIR=$boost\lib" -DBoost_COMPILER=-vc143 -DBoost_USE_STATIC_LIBS=ON -DBoost_NO_BOOST_CMAKE=ON `
     "-DOpenCL_INCLUDE_DIR=$installed\include" "-DOpenCL_LIBRARY=$installed\lib\OpenCL.lib" `
     "-DGDAL_INCLUDE_DIR=$installed\include" "-DGDAL_LIBRARY=$installed\lib\gdal.lib" `
@@ -150,6 +131,9 @@ cmake -S $root -B $build -G 'Visual Studio 17 2022' -A $arch `
     "-DZLIB_INCLUDE_DIR=$installed\include" "-DZLIB_LIBRARY=$installed\lib\zlib.lib" `
     "-DGEODA_PROJ_DATA_DIR=$installed\share\proj"
 cmake --build $build --config Release
+if ($Target -ne 'arm64') {
+    ctest --test-dir $build -C Release -R '^geoda_linalg$' --output-on-failure --no-tests=error
+}
 
 # Make the local executable runnable without a developer PATH. CI smoke-tests
 # this directory and Inno Setup packages these exact files.

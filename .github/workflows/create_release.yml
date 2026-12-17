@@ -66,6 +66,14 @@ jobs:
             throw "Installer failed or timed out"
           }
           python BuildTools/test_installed_map.py "$dir\GeoDa.exe" "${{ matrix.cpu }}"
+      - uses: actions/download-artifact@v4
+        if: matrix.os == 'windows-11-arm'
+        with:
+          name: Numerics-Windows-arm64
+          path: numerics
+      - name: Verify the cross-compiled linear algebra routines on native ARM64
+        if: matrix.os == 'windows-11-arm'
+        run: ./numerics/geoda_linalg_test.exe
       - name: Install from DMG and click the first Sample Data thumbnail
         if: runner.os == 'macOS'
         run: |

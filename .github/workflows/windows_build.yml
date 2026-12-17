@@ -40,7 +40,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: build/${{ matrix.platform }}/deps
-          key: vs2022-${{ matrix.platform }}-${{ hashFiles('BuildTools/windows/build.ps1', 'BuildTools/windows/dep/wxWidgets/**', 'BuildTools/windows/dep/CLAPACK-3.1.1-VisualStudio/**') }}
+          key: vs2022-${{ matrix.platform }}-${{ hashFiles('BuildTools/windows/build.ps1', 'BuildTools/windows/dep/wxWidgets/**') }}
 
       # Install innosetup. Pin the compiler: RedirectionGuard (used by all
       # installers) needs Inno Setup 6.7.0+, and the recursive-removal design
@@ -54,6 +54,15 @@ jobs:
       - name: Build GeoDa
         shell: pwsh
         run: cmake "-DGEODA_ARCH=$env:platform" -P BuildTools/build.cmake
+
+      # The x64 build host cannot run an ARM64 binary. The release workflow
+      # runs this test on the same native Windows 11 runner as the installer.
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'arm64'
+        with:
+          name: Numerics-Windows-arm64
+          path: build/arm64/tests/Release/geoda_linalg_test.exe
+          if-no-files-found: error
 
       - name: Smoke test GeoDa
         if: matrix.platform != 'arm64'

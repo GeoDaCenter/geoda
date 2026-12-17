@@ -12,9 +12,8 @@
 #   * Boost (>= 1.66: thread, date_time, system, chrono, atomic, regex)
 #   * Eigen3 (>= 3.3; not version-pinned in find_package so it works with both
 #     the 3.x series from apt and the 5.x series now shipped by homebrew)
-#   * CLAPACK -- see GEODA_CLAPACK_PATH / GEODA_USE_CLAPACK_EXTERNAL below
 #
-# json_spirit and Spectra are fetched automatically.
+# json_spirit, Spectra and Netlib CLAPACK are fetched automatically.
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -47,7 +46,7 @@ set(GEODA_CLAPACK_PATH "" CACHE PATH
   "Directory containing the prebuilt CLAPACK static libs (lapack.a, blas.a, libf2c.a on Unix; clapack.lib, BLAS.lib, libf2c.lib on Windows)")
 
 set(_build_clapack OFF)
-if(UNIX AND NOT GEODA_CLAPACK_PATH)
+if(NOT GEODA_CLAPACK_PATH)
   set(_build_clapack ON)
 endif()
 option(GEODA_USE_CLAPACK_EXTERNAL "Download and build CLAPACK from source" ${_build_clapack})
@@ -122,78 +121,19 @@ endif()
 set(SPECTRA_INCLUDE_DIR "${spectra_SOURCE_DIR}/include")
 
 # ---------------------------------------------------------------------------
-# CLAPACK (LAPACK/BLAS/libf2c translated to C)
-#
-# Not a system package. Two ways to satisfy it:
-#   1. GEODA_CLAPACK_PATH  - point at a prebuilt set of static libs.
-#   2. GEODA_USE_CLAPACK_EXTERNAL=ON - download the official CLAPACK 3.2.1
-#      tarball and build it (same source build.sh used to run).
+# Build the same Netlib CLAPACK on all platforms by default. Keep the
+# explicit path override for existing local builds with compatible libraries.
 # ---------------------------------------------------------------------------
+add_library(clapack INTERFACE)
 if(GEODA_USE_CLAPACK_EXTERNAL)
-  # Portable make.inc - the vendored copies hardcode GEODA_HOME paths. The
-  # tarball provides the top-level Makefile (targets f2clib/blaslib/INSTALL/SRC).
-  set(GEODA_CLAPACK_SRC_DIR "${CMAKE_BINARY_DIR}/_deps/clapack-src")
-  set(GEODA_CLAPACK_MAKEINC "${CMAKE_BINARY_DIR}/clapack-make.inc")
-  file(GENERATE OUTPUT "${GEODA_CLAPACK_MAKEINC}" CONTENT
-"SHELL = /bin/sh
-PLAT =
-CC = gcc
-CFLAGS = -O3 -Wno-implicit-function-declaration -I$(TOPDIR)/INCLUDE
-LOADER = gcc
-LOADOPTS =
-NOOPT = -O0 -Wno-implicit-function-declaration -I$(TOPDIR)/INCLUDE
-DRVCFLAGS = $(CFLAGS)
-F2CCFLAGS = $(CFLAGS)
-TIMER = INT_CPU_TIME
-ARCH = ar
-ARCHFLAGS = cr
-RANLIB = ranlib
-BLASLIB = ../../blas.a
-XBLASLIB =
-LAPACKLIB = lapack.a
-F2CLIB = ../../F2CLIBS/libf2c.a
-TMGLIB = tmglib.a
-")
-
-  include(ExternalProject)
-  ExternalProject_Add(clapack_ext
-    URL https://www.netlib.org/clapack/clapack-3.2.1-CMAKE.tgz
-    URL_HASH SHA256=0b3f782bc24845d85f36bafbff0f2f1384dc72df730fda4e7924ec1a70baca5a
-    PREFIX "${CMAKE_BINARY_DIR}/_deps/clapack"
-    SOURCE_DIR "${GEODA_CLAPACK_SRC_DIR}"
-    CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-      "${GEODA_CLAPACK_MAKEINC}" "${GEODA_CLAPACK_SRC_DIR}/make.inc"
-    BUILD_COMMAND make f2clib
-      COMMAND make blaslib
-      COMMAND make -C INSTALL
-      COMMAND make -C SRC
-      COMMAND cp F2CLIBS/libf2c.a .
-    INSTALL_COMMAND ""
-    BUILD_IN_SOURCE TRUE
-    LOG_BUILD 1
-    # Declare the static libs produced by the make build step so the Ninja
-    # generator (used by the Linux CI) knows the geoda link can depend on
-    # them; Makefiles otherwise tolerate them appearing as a side effect.
-    # NOTE: must be BUILD_BYPRODUCTS - the archives are outputs of the
-    # build step, and a bare BYPRODUCTS keyword is silently ignored.
-    BUILD_BYPRODUCTS
-      "${GEODA_CLAPACK_SRC_DIR}/lapack.a"
-      "${GEODA_CLAPACK_SRC_DIR}/blas.a"
-      "${GEODA_CLAPACK_SRC_DIR}/libf2c.a")
-
-  add_library(clapack INTERFACE)
-  add_dependencies(clapack clapack_ext)
-  target_link_libraries(clapack INTERFACE
-    "${GEODA_CLAPACK_SRC_DIR}/lapack.a"
-    "${GEODA_CLAPACK_SRC_DIR}/blas.a"
-    "${GEODA_CLAPACK_SRC_DIR}/libf2c.a")
+  add_subdirectory(BuildTools/clapack)
+  target_link_libraries(clapack INTERFACE lapack)
 else()
   if(NOT GEODA_CLAPACK_PATH)
     message(FATAL_ERROR
       "Provide GEODA_CLAPACK_PATH or use cmake -P BuildTools/build.cmake to prepare CLAPACK.")
   endif()
 
-  add_library(clapack INTERFACE)
   if(APPLE)
     # ld64 rescans archives to a fixpoint, so static order is not critical.
     target_link_libraries(clapack INTERFACE
@@ -275,12 +215,6 @@ target_compile_definitions(geoda PRIVATE
 if(WIN32)
   target_compile_definitions(geoda PRIVATE
     NOMINMAX _WINDOWS BOOST_BIND_NO_PLACEHOLDERS UNICODE _UNICODE)
-endif()
-
-if(APPLE)
-  # Algorithms/lapacke.c (legacy CLAPACK wrapper) passes ints where char*
-  # is expected; newer clang makes this an error by default.
-  target_compile_options(geoda PRIVATE -Wno-int-conversion)
 endif()
 
 target_link_libraries(geoda PRIVATE
@@ -513,9 +447,5 @@ endif()
 # ---------------------------------------------------------------------------
 if(GEODA_BUILD_TESTS)
   enable_testing()
-  if(EXISTS "${CMAKE_SOURCE_DIR}/tests/CMakeLists.txt")
-    add_subdirectory(tests)
-  else()
-    message(WARNING "GEODA_BUILD_TESTS=ON but tests/CMakeLists.txt is missing; skipping.")
-  endif()
+  add_subdirectory(tests)
 endif()

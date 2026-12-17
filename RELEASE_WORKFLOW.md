@@ -18,6 +18,18 @@ The spreg engine has a separate release process.
    a GitHub release. Inspect the signing logs and the `Map-*` artifacts.
    Branch builds can use ad-hoc Mac signatures when secrets are unavailable.
 
+## Linear algebra checks
+
+All six targets build [Netlib CLAPACK 3.2.1](BuildTools/clapack/CMakeLists.txt)
+from the same SHA-256 checked archive. GeoDa uses f2c's `long` integer
+interface and wrapped BLAS symbols. A system LAPACK with different integer
+widths or symbol names would require an adapter. The
+[geoda_linalg test](tests/clapack_numeric.c) checks pivots, solutions, dot
+products, singular values, eigenvalues and QR using GeoDa's headers.
+Native builds run it through CTest. Windows ARM64 runs the cross-compiled
+test on the native installer runner. The test executable stays outside
+the packages.
+
 ## Installed application tests
 
 Each package runs on a fresh runner without the build tree. Windows runs

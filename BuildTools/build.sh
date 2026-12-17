@@ -8,7 +8,7 @@ install=1
 case "${1:-}" in
   --skip-install) install=0; shift ;;
 esac
-args=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DGEODA_USE_CLAPACK_EXTERNAL=ON)
+args=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DGEODA_USE_CLAPACK_EXTERNAL=ON -DGEODA_BUILD_TESTS=ON)
 
 case "$(uname -s)" in
   Darwin)
@@ -73,6 +73,7 @@ esac
 
 cmake -S . -B "$build" "${args[@]}" "-DGEODA_PROJ_DATA_DIR=$prefix/share/proj" "$@"
 cmake --build "$build"
+ctest --test-dir "$build" -R '^geoda_linalg$' --output-on-failure --no-tests=error
 python3 BuildTools/verify_proj_db.py "$resources/proj/proj.db"
 if [[ -x "$prefix/bin/projinfo" ]]; then
   PROJ_DATA="$resources/proj" PROJ_LIB="$resources/proj" "$prefix/bin/projinfo" EPSG:4326 >/dev/null
