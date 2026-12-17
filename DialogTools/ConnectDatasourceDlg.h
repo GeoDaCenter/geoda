@@ -101,6 +101,7 @@ class ConnectDatasourceDlg : public DatasourceDlg {
   virtual void OnOkClick(wxCommandEvent& event);
 
   void CreateControls();
+  void ClickFirstSample();
   void OnLookupWSLayerBtn(wxCommandEvent& event);
   void OnLookupDSTableBtn(wxCommandEvent& event);
   void OnLookupCartoDBTableBtn(wxCommandEvent& event);

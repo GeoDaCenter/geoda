@@ -63,6 +63,9 @@ public:
 private:
     wxSingleInstanceChecker* checker;
     wxString cmd_line_proj_file_name;
+#ifdef __WXOSX__
+    bool m_clickFirstSample = false;
+#endif
     int m_mcp_port;
     wxTranslationHelper* m_TranslationHelper;
     FILE *m_pLogFile;
@@ -103,7 +106,7 @@ public:
     // run on the main thread: it creates the table and map frames.
     bool OpenProjectNoUI(const wxString& full_file_path, wxString& error);
 	void OnNewProject(wxCommandEvent& event);
-    void ShowOpenDatasourceDlg(wxPoint pos, bool init=false);
+    void ShowOpenDatasourceDlg(wxPoint pos, bool clickFirstSample=false);
 	void OpenProject(const wxString& full_proj_path);
 	void OnOpenProject(wxCommandEvent& event);
     

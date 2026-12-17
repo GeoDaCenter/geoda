@@ -9,7 +9,6 @@ import subprocess
 import sys
 import time
 import urllib.request
-from xml.sax.saxutils import escape
 
 from PIL import Image
 
@@ -68,18 +67,28 @@ def click_linux_sample():
                     '90', 'click', '1'], check=True)
 
 
-def mac_project(app):
-    # macOS skips the data-source dialog at startup. Open the same SQLite
-    # layer through a project pointing into the installed bundle.
-    database = app.parent.parent / 'Resources/web_plugins/samples.sqlite'
-    if not database.is_file():
-        raise FileNotFoundError(database)
-    project = Path.cwd() / 'chicago.gda'
-    project.write_text(
-        f'<project><title>{SAMPLE}</title><layers><layer><layername>{SAMPLE}</layername>'
-        f'<datasource><type>SQLite</type><path>{escape(str(database))}</path></datasource>'
-        '</layer></layers></project>', encoding='utf-8')
-    return project
+def check_mac_sample(app, status):
+    # Verify both sides of the native click and the data source recorded by
+    # the dialog. A .gda pointing at the same layer must not pass this test.
+    if status.get('path') != '':
+        raise RuntimeError('Expected a direct Sample Data connection')
+    state = Path.home() / '.geoda'
+    log = (state / 'logger.txt').read_text(errors='replace')
+    for event in ('ConnectDatasourceDlg::InitSamplePanel()',
+                  'Clicking first Sample Data thumbnail (id 7500)',
+                  'ConnectDatasourceDlg::OnSample()'):
+        _, found, log = log.partition(event)
+        if not found:
+            raise RuntimeError(f'Missing or out-of-order Sample Data event: {event}')
+        print(event, flush=True)
+    database = (app.parent.parent / 'Resources/web_plugins/samples.sqlite').resolve(strict=True)
+    with sqlite3.connect((state / 'cache.sqlite').as_uri() + '?mode=ro', uri=True) as db:
+        row = db.execute("SELECT param_val FROM history WHERE param_key='recent_ds'").fetchone()
+    recent = json.loads(row[0]) if row else []
+    if (not recent or recent[-1]['layer_name'] != SAMPLE or
+            Path(recent[-1]['ds_name']).resolve() != database):
+        raise RuntimeError('Expected the installed sample in the recent data sources')
+    print('First thumbnail triggered OnSample and opened', database, flush=True)
 
 
 def check_map():
@@ -117,7 +126,7 @@ def main(app, cpu):
                 raise RuntimeError(f'Expected a {cpu} GeoDa.exe')
     command = [app, '--mcp-port', str(mcp.PORT)]
     if sys.platform == 'darwin':
-        command.append(mac_project(app))
+        command.append('--click-first-sample')
     proc = subprocess.Popen(command)
     try:
         # Keep requests on loopback even when the runner has a system proxy.
@@ -151,11 +160,7 @@ def main(app, cpu):
         if status.get('title') != SAMPLE or status.get('num_records') != 77:
             raise RuntimeError('Expected Chicago Community Areas with 77 records')
         if sys.platform == 'darwin':
-            cache = Path.home() / '.geoda/cache.sqlite'
-            with sqlite3.connect(cache.as_uri() + '?mode=ro', uri=True) as db:
-                if not db.execute("SELECT 1 FROM history WHERE param_key='recent_ds' "
-                                  "AND param_val LIKE ?", ('%' + SAMPLE + '%',)).fetchone():
-                    raise RuntimeError('Recent project did not persist outside the signed app')
+            check_mac_sample(app, status)
         check_map()
         if proc.poll() is not None or not mcp.call_tool('project/status', {}).get('open'):
             raise RuntimeError('GeoDa did not stay responsive')

@@ -66,7 +66,7 @@ jobs:
             throw "Installer failed or timed out"
           }
           python BuildTools/test_installed_map.py "$dir\GeoDa.exe" "${{ matrix.cpu }}"
-      - name: Install from DMG and open the first sample layer
+      - name: Install from DMG and click the first Sample Data thumbnail
         if: runner.os == 'macOS'
         run: |
           mount="$RUNNER_TEMP/volume"

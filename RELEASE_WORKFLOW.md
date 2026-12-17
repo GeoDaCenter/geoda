@@ -28,12 +28,14 @@ ARM. Both x86 and x64 variants run on Windows Server 2022. The legacy
 
 Linux needs a desktop graphics stack (X11, EGL and OpenGL) and FUSE 2.
 The headless Ubuntu runner installs those host libraries and runs the
-AppImage under Xvfb to click the first thumbnail. On
-macOS the job copies the app from the DMG to Applications, detaches the disk
-and checks the signature before and after use. The Mac startup path skips
-the dialog, so a temporary project opens the same layer in the installed
-`samples.sqlite`. The test also checks that recent projects persist outside
-the signed bundle.
+AppImage under Xvfb to click the first thumbnail.
+
+On macOS the job copies GeoDa from the DMG to Applications, detaches the
+disk and checks the signature before and after use. The macOS launch option
+`--click-first-sample` opens the data source dialog and triggers the native
+click on its first visible Sample Data button. The test checks that the
+button fired `OnSample`, that no project file was opened and that the latest
+recent data source points to the installed app's `samples.sqlite` database.
 
 [The GUI test](BuildTools/test_installed_map.py) uses GeoDa's local MCP
 endpoint to check for 77 Chicago Community Areas, open a five-class

@@ -1032,6 +1032,25 @@ void ConnectDatasourceDlg::AddSampleItem(wxBoxSizer* sizer, wxScrolledWindow* sc
   sizer->Add(row_sizer, 0, wxALIGN_LEFT | wxALL, 2);
 }
 
+void ConnectDatasourceDlg::ClickFirstSample() {
+  if (!showRecentPanel || !IsModal()) return;
+  const int page = recent_nb->FindPage(smaples_panel);
+  if (page == wxNOT_FOUND) return;
+  recent_nb->SetSelection(page);
+  auto* thumb = wxDynamicCast(smaples_panel->FindWindow(base_xrcid_sample_thumb), wxBitmapButton);
+  if (!thumb || !thumb->IsShownOnScreen() || !thumb->IsEnabled() ||
+      !thumb->GetBitmap().IsOk() || thumb->GetScreenRect().IsEmpty()) {
+    wxLogMessage("First Sample Data button is unavailable");
+    return;
+  }
+  // wxButton::Command on Cocoa invokes the native control's performClick:.
+  // Keep the actual button binding and the normal modal exit in the test.
+  wxLogMessage("Clicking first Sample Data thumbnail (id %d)", thumb->GetId());
+  wxCommandEvent click(wxEVT_BUTTON, thumb->GetId());
+  click.SetEventObject(thumb);
+  thumb->Command(click);
+}
+
 void ConnectDatasourceDlg::OnSample(wxCommandEvent& event) {
   wxLogMessage("ConnectDatasourceDlg::OnSample()");
   int xrcid = event.GetId();
