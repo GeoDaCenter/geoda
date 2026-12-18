@@ -58,6 +58,23 @@ coefficients and standard errors. The intercept model also checks R²,
 adjusted R² and the F statistic. A failed install, launch, map or regression
 check blocks assembly and publication.
 
+The same installed process then fits spatial lag and spatial error by
+maximum likelihood with a constant and the same variables. The
+[test command](tests/chicago_spatial.cpp) calls the native regression dialog
+estimators. It is available only in test builds launched with
+`GEODA_TEST_SPATIAL_ML=1`. It builds first-order Queen weights from the
+77 polygons (394 directed links), which GeoDa row-standardizes.
+
+Each `Map-*` artifact contains a `spatial.json` report with the coefficients,
+standard errors, log likelihood, innovation variance and GeoDa's R².
+[The verifier](BuildTools/verify_spatial.py) checks the fits against
+independent estimates (relative tolerance 1e-6, absolute 1e-8). Before
+publishing, it requires all eight reports and compares the minimum and
+maximum for each field (relative tolerance 1e-8, absolute 1e-10). To
+recompute the independent reference, run `python3 tests/chicago_reference.py`
+with NumPy, SciPy and Shapely 2 installed. These packages are only needed
+to regenerate the reference.
+
 ## Publish
 
 Push a new tag of the form `vX.Y.Z` at the verified commit. The number must

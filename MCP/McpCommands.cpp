@@ -21,6 +21,11 @@
 #include "MCP/McpTools.h"
 #include "MCP/McpToolsSpatial.h"
 
+#ifdef GEODA_BUILD_TESTS
+#include <wx/utils.h>
+json_spirit::Value TestChicagoSpatial(const McpToolContext&, const json_spirit::Object&);
+#endif
+
 namespace
 {
     // ---------------------------------------------------------------------
@@ -747,6 +752,15 @@ void RegisterCommands(McpTools& tools)
                      Def(BoolProp("Include a constant term"), true))},
                {"dependent", "independent"}),
         true, McpRegressClassic);
+
+#ifdef GEODA_BUILD_TESTS
+    wxString enabled;
+    if (wxGetEnv("GEODA_TEST_SPATIAL_ML", &enabled) && enabled == "1") {
+        Add(tools, "test/chicago_spatial", "Chicago Spatial ML", "Test",
+            "Check native spatial lag and error fits on the Chicago sample.",
+            NoParams(), false, TestChicagoSpatial);
+    }
+#endif
 
     // =====================================================================
     // window

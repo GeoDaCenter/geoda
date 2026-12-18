@@ -1,6 +1,7 @@
 """Offline release checks. Run with python3 BuildTools/test_release.py."""
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,7 @@ from unittest.mock import patch
 
 from macosx import bundle_dylibs
 from verify_release import installers, verify
+from verify_spatial import REFERENCE, check_fit, compare_packages
 
 
 TOOLS = Path(__file__).resolve().parent
@@ -109,6 +111,38 @@ class ReleaseTest(unittest.TestCase):
         with sqlite3.connect((data / 'samples.sqlite').as_uri() + '?mode=ro', uri=True) as db:
             self.assertEqual(db.execute('SELECT count(tot_pop) FROM "Chicago Community Areas" '
                                         'WHERE geometry IS NOT NULL').fetchone(), (77,))
+
+    def test_spatial_reference(self):
+        result = dict(observations=77, links=394, **REFERENCE)
+        check_fit(result)
+        for change in [dict(links=392),
+                       dict(lag=dict(REFERENCE['lag'], rho=float('nan'))),
+                       dict(error=dict(REFERENCE['error'], se_lambda=0.0))]:
+            with self.assertRaises(ValueError):
+                check_fit(dict(result, **change))
+
+    def test_spatial_package_comparison(self):
+        result = dict(observations=77, links=394, **REFERENCE)
+        for package in ('Windows-x86-installer', 'Windows-x64-installer',
+                        'Windows7+-x86-installer', 'Windows7+-x64-installer',
+                        'Windows-arm64-installer', 'x86_64-MacOS', 'arm64-MacOS', 'AppImage'):
+            report = self.root / ('Map-' + package) / 'spatial.json'
+            report.parent.mkdir()
+            report.write_text(json.dumps(result))
+        with contextlib.redirect_stdout(io.StringIO()):
+            compare_packages(self.root, '2.0.0')
+            # A small deviation from the independent solver is allowed,
+            # but the same GeoDa code must agree more closely across builds.
+            lag = dict(result['lag'])
+            lag['rho'] += 1e-7
+            result['lag'] = lag
+            check_fit(result)
+            report.write_text(json.dumps(result))
+            with self.assertRaisesRegex(ValueError, 'Platform disagreement for lag.rho'):
+                compare_packages(self.root, '2.0.0')
+            report.unlink()
+            with self.assertRaisesRegex(ValueError, 'Missing.*AppImage'):
+                compare_packages(self.root, '2.0.0')
 
     def test_mismatched_tag(self):
         self.env['GITHUB_REF_NAME'] = 'v2.0.1'

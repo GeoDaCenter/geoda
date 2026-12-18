@@ -41,6 +41,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /BuildTools/test_installed_map.py
+            /BuildTools/verify_spatial.py
             /MCP/tests/file_open_test.py
       - uses: actions/download-artifact@v4
         with:
@@ -109,6 +110,7 @@ jobs:
           name: Map-${{ matrix.package }}
           path: |
             chicago.png
+            spatial.json
             dialog.png
           if-no-files-found: warn
 
@@ -127,6 +129,12 @@ jobs:
           path: artifacts
       - name: Verify installer set
         run: python3 BuildTools/verify_release.py artifacts "$GEODA_VER"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Map-*
+          path: checks
+      - name: Compare spatial lag and error fits across all installed packages
+        run: python3 BuildTools/verify_spatial.py checks "$GEODA_VER"
       - name: Upload to a draft, check the uploads, then publish
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:

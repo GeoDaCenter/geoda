@@ -447,5 +447,7 @@ endif()
 # ---------------------------------------------------------------------------
 if(GEODA_BUILD_TESTS)
   enable_testing()
+  set_property(SOURCE MCP/McpCommands.cpp APPEND PROPERTY COMPILE_DEFINITIONS GEODA_BUILD_TESTS)
+  target_sources(geoda PRIVATE tests/chicago_spatial.cpp)
   add_subdirectory(tests)
 endif()

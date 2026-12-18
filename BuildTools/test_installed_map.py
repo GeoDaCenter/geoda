@@ -4,6 +4,7 @@ import ctypes
 from ctypes import wintypes
 import json
 import math
+import os
 import sqlite3
 from pathlib import Path
 import subprocess
@@ -12,6 +13,8 @@ import time
 import urllib.request
 
 from PIL import Image
+
+from verify_spatial import check_fit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'MCP/tests'))
 import file_open_test as mcp
@@ -163,7 +166,7 @@ def main(app, cpu):
     command = [app, '--mcp-port', str(mcp.PORT)]
     if sys.platform == 'darwin':
         command.append('--click-first-sample')
-    proc = subprocess.Popen(command)
+    proc = subprocess.Popen(command, env=dict(os.environ, GEODA_TEST_SPATIAL_ML="1"))
     try:
         # Keep requests on loopback even when the runner has a system proxy.
         urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
@@ -199,6 +202,10 @@ def main(app, cpu):
             check_mac_sample(app, status)
         check_map()
         check_ols()
+        spatial = mcp.call_tool('test/chicago_spatial', {})
+        print('Chicago spatial ML', spatial, flush=True)
+        Path('spatial.json').write_text(json.dumps(spatial, indent=2, allow_nan=False))
+        check_fit(spatial)
         if proc.poll() is not None or not mcp.call_tool('project/status', {}).get('open'):
             raise RuntimeError('GeoDa did not stay responsive')
     finally:
