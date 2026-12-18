@@ -15,6 +15,9 @@ UninstallDisplayIcon={app}\GeoDa.exe
 Compression=lzma2
 SolidCompression=yes
 OutputDir=..\..
+; Built with the VS2022 (v143) toolset and vcpkg-built dependencies, so the
+; payload requires Windows 8.1 or newer. The asset keeps the "win7+" name the
+; release workflow publishes under.
 OutputBaseFilename=GeoDa_1.22.2_win7+x86_Setup
 ;OutputDir=userdocs:Inno Setup Examples Output
 
@@ -37,7 +40,7 @@ Name: "{userappdata}\GeoDa\basemap_cache";  Permissions: users-modify
 Name: "{userappdata}\GeoDa\lang";  Permissions: users-modify
 
 [Files]
-Source: "..\..\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"
+Source: "{#GeoDaBuild}\bin\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"
 Source: "..\..\..\CommonDistFiles\GeoDa.ico"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\copyright.txt"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\GPLv3.txt"; DestDir: "{app}"
@@ -46,44 +49,17 @@ Source: "..\..\..\CommonDistFiles\cache.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.json"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\web_plugins\*"; DestDir: "{app}\web_plugins"; Flags: recursesubdirs
-Source: "..\..\..\CommonDistFiles\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
-
-
-Source: "VC_redist.x86.exe"; DestDir: "{app}"; Flags: dontcopy
-Source: "..\..\temp\OpenCL\sdk\bin\x86\OpenCL.dll"; DestDir: "{app}"
-Source: "..\..\temp\wxWidgets\lib\vc_dll\wxmsw314u_vc_custom.dll"; DestDir: "{app}"
-Source: "..\..\temp\wxWidgets\lib\vc_dll\wxmsw314u_gl_vc_custom.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\expat.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\freexl.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\gdal302.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\geos.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\geos_c.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\iconv.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libcrypto-1_1.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libcurl.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libmysql.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libpq.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libssl-1_1.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\libxml2.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\openjp2.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\proj.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\proj_6_1.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\spatialite.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\sqlite3.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\xerces-c_3_2.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\zlib1.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\gdal\plugins\ogr_OCI.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_PG.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_MSSQLSpatial.dll"; DestDir: "{app}"
-Source: "..\..\libraries\bin\gdal\plugins-external\ogr_FileGDB.dll"; DestDir: "{app}"
-Source: "..\..\..\..\Algorithms\lisa_kernel.cl"; DestDir: "{app}"
+Source: "{#GeoDaBuild}\bin\Release\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
+Source: "{#GeoDaBuild}\VC_redist.x86.exe"; DestDir: "{app}"; Flags: dontcopy
+Source: "{#GeoDaBuild}\bin\Release\*.dll"; DestDir: "{app}"
+Source: "{#GeoDaBuild}\bin\Release\*.cl"; DestDir: "{app}"
 Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{userappdata}\GeoDa\lang"; Flags: recursesubdirs
 Source: "..\..\..\..\internationalization\lang\config.ini"; DestDir: "{userappdata}\GeoDa\lang"
 ; Add lang data back to {app} so they can be copied to other new windows users
 Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{app}\lang"; Flags: recursesubdirs
 Source: "..\..\..\..\spreg_engine\manifest\*"; DestDir: "{app}\spreg_engine\manifest"; Flags: recursesubdirs
 Source: "..\..\..\..\spreg_engine\solver\*"; DestDir: "{app}\spreg_engine\solver"; Flags: recursesubdirs
-Source: "..\..\libraries\bin\gdal-data\*"; DestDir: "{app}\data"; Flags: recursesubdirs
+Source: "{#GeoDaBuild}\bin\Release\data\*"; DestDir: "{app}\data"; Flags: recursesubdirs
 
 ;Source: "Readme.txt"; DestDir: "{app}"; Flags: isreadme
 
@@ -123,10 +99,8 @@ var
   SkipOldUninstaller: Boolean;
   AclCheckInconclusive: Boolean;
 
-function VCRedistNeedsInstall: Boolean;
-begin
-  Result := not RegKeyExists(HKLM,'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X86');
-end;
+#define RuntimeArch "x86"
+#include "..\vc_runtime.iss"
 
 
 
@@ -1188,4 +1162,4 @@ end;
 Filename: "{userappdata}\GeoDa\lang\config.ini"; Section: "Translation"; Key: "Language"; String: {code:getLangCode|{userappdata}\GeoDa}
 
 [Run]
-Filename: {tmp}\VC_redist.x86.exe; StatusMsg: Installing Visual C++ Redistributable for Visual Studio 2019 (14.28.29913.0)...; Check: VCRedistNeedsInstall
+Filename: {tmp}\VC_redist.x86.exe; Parameters: "{code:RuntimeParameters}"; StatusMsg: Installing Visual C++ Redistributable ({#RedistVersion})...; Check: VCRedistNeedsInstall

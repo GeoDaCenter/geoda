@@ -1,146 +1,106 @@
-# GeoDa Release Workflow
+# GeoDa releases
 
-This document explains how to use the automated release workflow for GeoDa.
+The [Create Release workflow](.github/workflows/create_release.yml) calls the
+same Windows, macOS and Linux workflows that check pull requests. Each runs
+[the CMake build](BuildTools/build.cmake) from the checked-out commit.
+The spreg engine has a separate release process.
 
-## Overview
+## Rehearse before tagging
 
-The release workflow automatically creates a GitHub release with all installer artifacts when a new version tag is pushed to the repository.
+1. Set `version_major`, `version_minor` and `version_build` in
+   [version.h](version.h). Check the result with `cmake -P BuildTools/version.cmake`.
+   The same parser supplies CMake, the macOS bundle, the Windows installer
+   definitions and all artifact names.
+2. Run `python3 BuildTools/test_release.py` for offline checks of a version
+   bump, tag matching, the installer list and draft uploads.
+3. In Actions, run **Create Release** manually on the candidate branch.
+   This builds all six targets and tests the eight packages without creating
+   a GitHub release. Inspect the signing logs and the `Map-*` artifacts.
+   Branch builds can use ad-hoc Mac signatures when secrets are unavailable.
 
-## How It Works
+## Linear algebra checks
 
-1. **Tag Creation**: When you push a new tag (e.g., `v1.22.0`), it triggers:
+All six targets build [Netlib CLAPACK 3.2.1](BuildTools/clapack/CMakeLists.txt)
+from the same SHA-256 checked archive. GeoDa uses f2c's `long` integer
+interface and wrapped BLAS symbols. A system LAPACK with different integer
+widths or symbol names would require an adapter. The
+[geoda_linalg test](tests/clapack_numeric.c) checks pivots, solutions, dot
+products, singular values, eigenvalues and QR using GeoDa's headers.
+Native builds run it through CTest. Windows ARM64 runs the cross-compiled
+test on the native installer runner. The test executable stays outside
+the packages.
 
-   - All three build workflows (Windows, macOS, Ubuntu)
-   - The release creation workflow
+## Installed application tests
 
-2. **Build Process**: The build workflows create installer artifacts:
+Each package runs on a fresh runner without the build tree. Windows runs
+Inno Setup silently in Program Files, verifies the installed PE architecture
+and clicks the first Sample Data button. The ARM64 build runs on Windows 11
+ARM. Both x86 and x64 variants run on Windows Server 2022. The legacy
+`win7+` filename does not certify Windows 7 compatibility.
 
-   - **Windows**: 32-bit and 64-bit installers (regular and Windows 7+ versions)
-   - **macOS**: Intel (x86_64) and Apple Silicon (ARM64) DMG files
-   - **Ubuntu**: DEB packages for Ubuntu 20.04, 22.04, and 24.04
-   - **AppImage**: Portable Linux executable with embedded dependencies
+Linux needs a desktop graphics stack (X11, EGL and OpenGL) and FUSE 2.
+The headless Ubuntu runner installs those host libraries and runs the
+AppImage under Xvfb to click the first thumbnail.
 
-3. **Release Creation**: The release workflow:
-   - Waits for builds to complete
-   - Downloads all artifacts
-   - Creates a GitHub release with the tag
-   - Uploads all installer files as release assets
-   - Generates release notes with download links
+On macOS the job copies GeoDa from the DMG to Applications, detaches the
+disk and checks the signature before and after use. The macOS launch option
+`--click-first-sample` opens the data source dialog and triggers the native
+click on its first visible Sample Data button. The test checks that the
+button fired `OnSample`, that no project file was opened and that the latest
+recent data source points to the installed app's `samples.sqlite` database.
 
-## Creating a New Release
+[The GUI test](BuildTools/test_installed_map.py) uses GeoDa's local MCP
+endpoint to check for 77 Chicago Community Areas, open a five-class
+population map and verify that every class appears on the rendered canvas.
+It then runs `regress/classic` on `medinc` using `unemprt` and `lt_high`.
+Both the intercept and no-intercept models must match independent reference
+coefficients and standard errors. The intercept model also checks R²,
+adjusted R² and the F statistic. A failed install, launch, map or regression
+check blocks assembly and publication.
 
-### Prerequisites
+The same installed process then fits spatial lag and spatial error by
+maximum likelihood with a constant and the same variables. The
+[test command](tests/chicago_spatial.cpp) calls the native regression dialog
+estimators. It is available only in test builds launched with
+`GEODA_TEST_SPATIAL_ML=1`. It builds first-order Queen weights from the
+77 polygons (394 directed links), which GeoDa row-standardizes.
 
-- All build workflows must be working correctly
-- You must have push access to the repository
-- The version number should be updated in the codebase
+Each `Map-*` artifact contains a `spatial.json` report with the coefficients,
+standard errors, log likelihood, innovation variance and GeoDa's R².
+[The verifier](BuildTools/verify_spatial.py) checks the fits against
+independent estimates (relative tolerance 1e-6, absolute 1e-8). Before
+publishing, it requires all eight reports and compares the minimum and
+maximum for each field (relative tolerance 1e-8, absolute 1e-10). To
+recompute the independent reference, run `python3 tests/chicago_reference.py`
+with NumPy, SciPy and Shapely 2 installed. These packages are only needed
+to regenerate the reference.
 
-### Steps
+## Publish
 
-1. **Update Version**: Make sure the version number is updated in the source code (typically in `version.h`)
+Push a new tag of the form `vX.Y.Z` at the verified commit. The number must
+match `version.h`. The workflow needs permission to write release contents
+and the [macOS signing and notarization secrets](.github/workflows/README_NOTARIZATION.md).
+Tag builds fail if either Mac installer cannot be signed and notarized.
 
-2. **Create and Push Tag**:
+GitHub Actions waits for every matrix job through `needs`. There is no polling
+or download from a different run. The assembly job downloads the following
+files from this run and checks the names, versions and nonzero sizes.
 
-   ```bash
-   # Create a new tag
-   git tag v1.22.0
+| Platform | Targets | Files |
+| --- | --- | --- |
+| Windows | x86, x64, arm64 | `GeoDa_<version>_<arch>_Setup.exe` |
+| Windows compatibility builds | x86, x64 | `GeoDa_<version>_win7+<arch>_Setup.exe` |
+| macOS | x86_64, arm64 | `GeoDa<version>-<arch>-Installer.dmg` |
+| Linux | x86_64 | `GeoDa-<version>-x86_64.AppImage` |
 
-   # Push the tag to trigger the release workflow
-   git push origin v1.22.0
-   ```
+Only a tag push can publish. The job creates a draft with generated notes,
+uploads the files, then compares the draft's uploaded names and byte counts
+against the local set before publishing. See [verify_release.py](BuildTools/verify_release.py).
 
-3. **Monitor Progress**:
-   - Check the GitHub Actions tab to monitor build progress
-   - The release workflow will wait for all builds to complete
-   - Once complete, the release will be created automatically
+## Recovery
 
-### Expected Artifacts
-
-The release will include the following installer files:
-
-**Windows:**
-
-- `GeoDa_1.22.0_x86_Setup.exe` (32-bit)
-- `GeoDa_1.22.0_x64_Setup.exe` (64-bit)
-- `GeoDa_1.22.0_win7+x86_Setup.exe` (Windows 7+ 32-bit)
-- `GeoDa_1.22.0_win7+x64_Setup.exe` (Windows 7+ 64-bit)
-
-**macOS:**
-
-- `GeoDa1.22.0-x86_64-Installer.dmg` (Intel)
-- `GeoDa1.22.0-arm64-Installer.dmg` (Apple Silicon)
-
-**Ubuntu/Debian:**
-
-- `geoda_1.22.0-1focal1_amd64.deb` (Ubuntu 20.04)
-- `geoda_1.22.0-1jammy1_amd64.deb` (Ubuntu 22.04)
-- `geoda_1.22.0-1noble1_amd64.deb` (Ubuntu 24.04)
-
-## Workflow Files
-
-- `.github/workflows/create_release.yml` - Main release workflow
-- `.github/workflows/windows_build.yml` - Windows build workflow
-- `.github/workflows/osx_build.yml` - macOS build workflow
-- `.github/workflows/ubuntu_build.yml` - Ubuntu build workflow
-- `.github/workflows/appimage-build.yml` - AppImage build workflow (portable Linux)
-
-## Troubleshooting
-
-### Build Failures
-
-If any build workflow fails, the release workflow will still attempt to create a release with the available artifacts. Check the build logs to identify and fix issues.
-
-### Missing Artifacts
-
-If some artifacts are missing, the release will still be created with the available files. The workflow uses `continue-on-error: true` for each upload step.
-
-### Timing Issues
-
-The release workflow waits up to 2 hours for builds to complete, checking every minute. This should accommodate builds that take 30+ minutes. If builds take longer than 2 hours, you may need to:
-
-1. Manually trigger the release workflow again
-2. Increase the maximum wait time in the workflow file
-3. Check if builds are stuck or failed
-
-### Manual Release Creation
-
-If the automated workflow fails, you can manually create a release:
-
-1. Go to the GitHub repository
-2. Click "Releases" → "Create a new release"
-3. Select the tag
-4. Download artifacts from the build workflows
-5. Upload them manually as release assets
-
-## Configuration
-
-### Version Format
-
-The workflow expects tags in the format `vX.Y.Z` (e.g., `v1.22.0`). The version number is extracted by removing the `v` prefix.
-
-### Wait Time
-
-The default maximum wait time is 2 hours (120 minutes). You can adjust this in the workflow file:
-
-```yaml
-local max_attempts=120 # 2 hours maximum (120 * 60 seconds)
-```
-
-### Release Notes
-
-The release notes are automatically generated with:
-
-- Download links for all platforms
-- Installation instructions
-- System requirements
-- Link to changelog
-
-## Security
-
-The workflow uses the default `GITHUB_TOKEN` secret for authentication. This token has the necessary permissions to:
-
-- Create releases
-- Upload release assets
-- Download workflow artifacts
-
-No additional secrets are required for basic functionality.
+A missing installer or failed build blocks publication. Inspect the failed
+job and rerun failed jobs if the cause was transient. A failed upload may
+leave an unpublished draft. Inspect it before retrying, since the workflow
+does not overwrite existing releases. For source changes, rehearse the
+corrected commit and use a new version and tag.

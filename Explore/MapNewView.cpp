@@ -1372,11 +1372,7 @@ void MapCanvas::SaveThumbnail()
             wxString file_name;
             file_name << current_time_sec << ".png";
             wxString file_path;
-#ifdef __linux__
             file_path << GenUtils::GetUserSamplesDir() << file_name;
-#else
-            file_path << GenUtils::GetSamplesDir() << file_name;
-#endif
             bool su = image.SaveFile(file_path, wxBITMAP_TYPE_PNG );
             if (su) {
                 recent_ds.UpdateLastThumb(file_name);

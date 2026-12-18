@@ -461,6 +461,14 @@ bool GdaApp::OnInit(void)
         wxArrayString fnames;
         fnames.Add(proj_fname);
         MacOpenFiles(fnames);
+#ifdef __WXOSX__
+    } else if (m_clickFirstSample) {
+        // Enter the Cocoa event loop before opening the modal dialog.
+        GdaFrame* main = GdaFrame::GetGdaFrame();
+        main->CallAfter([main] {
+            main->ShowOpenDatasourceDlg(wxPoint(80, 220), true);
+        });
+#endif
     } else {
         if (GeneralWxUtils::isMac1014plus() == false) {
             wxCommandEvent ev(wxEVT_COMMAND_MENU_SELECTED, XRCID("ID_NEW_PROJECT"));
@@ -497,6 +505,10 @@ bool GdaApp::OnCmdLineParsed(wxCmdLineParser& parser)
     if ( parser.Found("mcp-port", &mcp_port) ) {
         m_mcp_port = (int)mcp_port;
     }
+#ifdef __WXOSX__
+    m_clickFirstSample = parser.Found("click-first-sample");
+    if (m_clickFirstSample && parser.GetParamCount() > 0) return false;
+#endif
     if ( parser.GetParamCount() > 0) {
         cmd_line_proj_file_name = parser.GetParam(0);
     }
@@ -514,6 +526,11 @@ const wxCmdLineEntryDesc GdaApp::globalCmdLineDesc [] =
 	{ wxCMD_LINE_SWITCH, NULL, "no-mcp",
 		"do not start the built-in MCP server",
 		wxCMD_LINE_VAL_NONE, wxCMD_LINE_PARAM_OPTIONAL },
+#ifdef __WXOSX__
+    { wxCMD_LINE_SWITCH, NULL, "click-first-sample",
+        "open the data source dialog and click the first Sample Data thumbnail",
+        wxCMD_LINE_VAL_NONE, 0 },
+#endif
 	{ wxCMD_LINE_PARAM, NULL, NULL, "project file",
 		wxCMD_LINE_VAL_STRING, wxCMD_LINE_PARAM_OPTIONAL },
 	{ wxCMD_LINE_NONE }
@@ -855,8 +872,6 @@ GdaFrame::GdaFrame(const wxString& title, const wxPoint& pos,
 	SetMenusToDefault();
  	UpdateToolbarAndMenus();
     SetEncodingCheckmarks(wxFONTENCODING_UTF8);
-    
-    //CallAfter(&GdaFrame::ShowOpenDatasourceDlg,wxPoint(80, 220),true);
     
     // check update in a new thread
     //if (GdaConst::disable_auto_upgrade == false) {
@@ -1818,13 +1833,16 @@ void GdaFrame::OnNewProject(wxCommandEvent& event)
     ShowOpenDatasourceDlg(wxPoint(80, 220));
 }
 
-void GdaFrame::ShowOpenDatasourceDlg(wxPoint pos, bool init)
+void GdaFrame::ShowOpenDatasourceDlg(wxPoint pos, bool clickFirstSample)
 {
-    if (init && project_p) {
+    if (clickFirstSample && project_p) {
         return;
     }
 
     ConnectDatasourceDlg dlg(this, pos);
+    if (clickFirstSample) {
+        dlg.CallAfter(&ConnectDatasourceDlg::ClickFirstSample);
+    }
     if (dlg.ShowModal() != wxID_OK) {
         // when open a gda file, which already handles in
         // ConnectDatasoureDlg()

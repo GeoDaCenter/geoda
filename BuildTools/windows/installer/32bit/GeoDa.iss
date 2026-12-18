@@ -43,7 +43,7 @@ Name: "{app}\lang"
 Name: "{app}\proj"
 
 [Files]
-Source: "..\..\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"; Flags: ignoreversion overwritereadonly
+Source: "{#GeoDaBuild}\bin\Release\GeoDa.exe"; DestDir: "{app}"; DestName: "GeoDa.exe"; Flags: ignoreversion overwritereadonly
 Source: "..\..\..\CommonDistFiles\GeoDa.ico"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\copyright.txt"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\GPLv3.txt"; DestDir: "{app}"
@@ -51,43 +51,15 @@ Source: "..\..\..\CommonDistFiles\cache.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.sqlite"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\geoda_prefs.json"; DestDir: "{app}"
 Source: "..\..\..\CommonDistFiles\web_plugins\*"; DestDir: "{app}\web_plugins"; Flags: recursesubdirs
-Source: "..\..\..\CommonDistFiles\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
-
-
-Source: "VC_redist.x86.exe"; DestDir: "{app}"; Flags: dontcopy
-Source: "..\..\temp\OpenCL\sdk\bin\x86\OpenCL.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\temp\wxWidgets\lib\vc_dll\wxmsw314u_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\temp\wxWidgets\lib\vc_dll\wxmsw314u_gl_vc_custom.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\expat.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\freexl.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\gdal302.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\geos.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\geos_c.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\iconv.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libcrypto-1_1.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libcurl.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libmysql.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libpq.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libssl-1_1.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\libxml2.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\openjp2.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\proj.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\proj_6_1.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\spatialite.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\sqlite3.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\xerces-c_3_2.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\zlib1.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\gdal\plugins\ogr_OCI.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_PG.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\gdal\plugins-optional\ogr_MSSQLSpatial.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\libraries\bin\gdal\plugins-external\ogr_FileGDB.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
-Source: "..\..\..\..\Algorithms\lisa_kernel.cl"; DestDir: "{app}"
-Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{app}\lang"; Flags: recursesubdirs
+Source: "{#GeoDaBuild}\bin\Release\proj\*"; DestDir: "{app}\proj"; Flags: recursesubdirs
+Source: "{#GeoDaBuild}\VC_redist.x86.exe"; DestDir: "{app}"; Flags: dontcopy
+Source: "{#GeoDaBuild}\bin\Release\*.dll"; DestDir: "{app}"; Flags: ignoreversion overwritereadonly
+Source: "{#GeoDaBuild}\bin\Release\*.cl"; DestDir: "{app}"
 ; Add lang data back to {app} so they can be copied to other new windows users
 Source: "..\..\..\..\internationalization\lang\*"; DestDir: "{app}\lang"; Flags: recursesubdirs
 Source: "..\..\..\..\spreg_engine\manifest\*"; DestDir: "{app}\spreg_engine\manifest"; Flags: recursesubdirs
 Source: "..\..\..\..\spreg_engine\solver\*"; DestDir: "{app}\spreg_engine\solver"; Flags: recursesubdirs
-Source: "..\..\libraries\bin\gdal-data\*"; DestDir: "{app}\data"; Flags: recursesubdirs
+Source: "{#GeoDaBuild}\bin\Release\data\*"; DestDir: "{app}\data"; Flags: recursesubdirs
 
 ;Source: "Readme.txt"; DestDir: "{app}"; Flags: isreadme
 
@@ -147,10 +119,8 @@ function GetFullPathNameW(lpFileName: String; nBufferLength: DWORD;
   lpBuffer: String; lpFilePart: DWORD): DWORD;
   external 'GetFullPathNameW@kernel32.dll stdcall';
 
-function VCRedistNeedsInstall: Boolean;
-begin
-  Result := not RegKeyExists(HKLM,'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X86');
-end;
+#define RuntimeArch "x86"
+#include "..\vc_runtime.iss"
 
 function IsGeoDaInstalled: Boolean;
 begin
@@ -1504,4 +1474,4 @@ end;
 Filename: "{app}\lang\config.ini"; Section: "Translation"; Key: "Language"; String: {code:getLangCode|{app}}
 
 [Run]
-Filename: {tmp}\VC_redist.x86.exe; StatusMsg: Installing Visual C++ Redistributable for Visual Studio 2019 (14.28.29913.0)...; Check: VCRedistNeedsInstall
+Filename: {tmp}\VC_redist.x86.exe; Parameters: "{code:RuntimeParameters}"; StatusMsg: Installing Visual C++ Redistributable ({#RedistVersion})...; Check: VCRedistNeedsInstall

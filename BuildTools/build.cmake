@@ -1,0 +1,25 @@
+# Explicit bootstrap. Ordinary cmake -S/-B never invokes a system package manager.
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_HOST_WIN32)
+  if(NOT DEFINED GEODA_ARCH)
+    set(GEODA_ARCH x64)
+  endif()
+  if(NOT GEODA_ARCH MATCHES "^(x64|x86|arm64)$")
+    message(FATAL_ERROR "GEODA_ARCH must be x64, x86 or arm64")
+  endif()
+  set(command pwsh -NoProfile -File BuildTools/windows/build.ps1 -Target "${GEODA_ARCH}")
+elseif(CMAKE_HOST_APPLE OR CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+  set(command bash BuildTools/build.sh)
+  if(GEODA_SKIP_INSTALL)
+    list(APPEND command --skip-install)
+  endif()
+else()
+  message(FATAL_ERROR "Automatic setup supports Windows, macOS and Ubuntu")
+endif()
+
+execute_process(COMMAND ${command}
+  WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/.."
+  RESULT_VARIABLE result)
+if(NOT "${result}" STREQUAL "0")
+  message(FATAL_ERROR "GeoDa build failed (${result})")
+endif()

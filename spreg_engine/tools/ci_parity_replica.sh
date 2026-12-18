@@ -23,23 +23,11 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
     libwxgtk3.0-gtk3-dev libcurl4-openssl-dev libboost-dev xvfb libgdal-dev \
-    unzip curl ca-certificates build-essential >/dev/null
+    unzip curl ca-certificates cmake build-essential >/dev/null
 
 echo "== CLAPACK, as the application links it =="
-curl -sL -o /tmp/clapack.tgz \
-    https://github.com/GeoDaCenter/software/releases/download/v2000/clapack.tgz
-mkdir -p /tmp/clapack && tar xzf /tmp/clapack.tgz -C /tmp/clapack
-cd /tmp/clapack/CLAPACK-3.2.1
-cp make.inc.example make.inc
-sed -i 's|^CFLAGS    = -O3 -I$(TOPDIR)/INCLUDE|& -Wno-implicit-function-declaration|' make.inc
-make -j"$(nproc)" f2clib >/dev/null
-cp F2CLIBS/libf2c.a .
-make -j"$(nproc)" blaslib >/dev/null
-make -j"$(nproc)" -C INSTALL >/dev/null
-make -j"$(nproc)" -C SRC >/dev/null
-mv -f blas_LINUX.a blas.a
-mv -f lapack_LINUX.a lapack.a
-ls -l lapack.a blas.a libf2c.a
+cmake -S /src/BuildTools/clapack -B /tmp/clapack -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/clapack --target lapack --parallel "$(nproc)" >/dev/null
 
 echo "== json_spirit =="
 curl -sL -o /tmp/json_spirit.zip \
@@ -62,7 +50,7 @@ cat /tmp/engine/engine.json
 
 echo "== the two engines, side by side =="
 cd /src
-export GEODA_CLAPACK_PATH=/tmp/clapack/CLAPACK-3.2.1
+export GEODA_CLAPACK_PATH=/tmp/clapack
 export GEODA_JSON_SPIRIT_SRC=/tmp/json_spirit/json_spirit_v4.08
 if command -v xvfb-run >/dev/null; then
     xvfb-run -a spreg_engine/tools/run_parity_test.sh /tmp/engine

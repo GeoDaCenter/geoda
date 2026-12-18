@@ -7,7 +7,6 @@ on:
   # Triggers the workflow on push or pull request events but only for the master branch
   push:
     branches: [master]
-    tags: ['v*']
     paths-ignore:
       - '**/README.md'
   # Run on pull requests targeting master so macOS builds are checked
@@ -18,7 +17,8 @@ on:
     paths-ignore:
       - '**/README.md'
 
-  # Allows you to run this workflow manually from the Actions tab
+  # The release workflow calls this build for tags and rehearsals.
+  workflow_call:
   workflow_dispatch:
 
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
@@ -28,7 +28,7 @@ jobs:
     # macos-15 is arm64; macos-15-intel is x86_64. macos-13 (Intel) was
     # retired Dec 4 2025 and macos-14 is unsupported after Nov 2 2026.
     runs-on: ${{ matrix.distro }}
-    if: ${{ !contains(github.event.head_commit.message, '[ci skip]') && !contains(github.event.head_commit.message, '[skip ci]') }}
+    if: github.ref_type == 'tag' || (!contains(github.event.head_commit.message, '[ci skip]') && !contains(github.event.head_commit.message, '[skip ci]'))
 
     strategy:
       fail-fast: true
@@ -42,7 +42,6 @@ jobs:
           - distro: 'macos-15'
             pre: 'arm64'
     env:
-      GEODA_VER: '1.22.2'
       GEODA_ARCH: ${{ matrix.pre }}
       # Empty on pull requests from forks (secrets are not passed there);
       # used to skip codesigning so the build still verifies.
@@ -53,6 +52,8 @@ jobs:
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - uses: actions/checkout@v4
+      - name: Read version and check release tag
+        run: cmake -P BuildTools/version.cmake
 
       - name: Install application certificate
         if: env.HAS_MACOS_CERT == 'true'
@@ -63,116 +64,93 @@ jobs:
           p12-file-base64: ${{ secrets.MACOS_CERTIFICATE }}
           p12-password: ${{ secrets.MACOS_CERTIFICATE_PWD }}
 
-      - name: Install GDAL using Brew x86_64
-        if: ${{ matrix.pre == 'x86_64' }}
-        run: |
-          rm /usr/local/bin/2to3 || true
-          rm /usr/local/bin/idle3 || true
-          rm /usr/local/bin/pydoc3 || true
-          rm /usr/local/bin/python3 || true
-          rm /usr/local/bin/python3-config || true
-          brew install --force --overwrite --quiet gdal || true
-          # Get GDAL version for later use
-          GDAL_VERSION=$(gdal-config --version)
-          GDAL_MAJOR_VERSION=$(echo $GDAL_VERSION | cut -d. -f1)
-          GDAL_MINOR_VERSION=$(echo $GDAL_VERSION | cut -d. -f2)
-          echo "GDAL_VERSION=$GDAL_VERSION" >> $GITHUB_ENV
-          echo "GDAL_MAJOR_VERSION=$GDAL_MAJOR_VERSION" >> $GITHUB_ENV
-          echo "GDAL_DYLIB_NAME=libgdal.${GDAL_MAJOR_VERSION}${GDAL_MINOR_VERSION}.dylib" >> $GITHUB_ENV
+      - name: Build GeoDa and verify bundled PROJ
+        run: cmake -P BuildTools/build.cmake
 
-      - name: Install GDAL using Brew Arm64
-        if: ${{ matrix.pre == 'arm64' }}
+      - name: Package DMG
         run: |
-          arch
-          brew install gdal
-          sudo mkdir -p /usr/local/opt
-          sudo ln -s /opt/homebrew/opt/gdal /usr/local/opt/gdal
-          sudo ln -s /opt/homebrew/opt/proj /usr/local/opt/proj
-          # Get GDAL version for later use
-          GDAL_VERSION=$(gdal-config --version)
-          GDAL_MAJOR_VERSION=$(echo $GDAL_VERSION | cut -d. -f1)
-          GDAL_MINOR_VERSION=$(echo $GDAL_VERSION | cut -d. -f2)
-          echo "GDAL_VERSION=$GDAL_VERSION" >> $GITHUB_ENV
-          echo "GDAL_MAJOR_VERSION=$GDAL_MAJOR_VERSION" >> $GITHUB_ENV
-          echo "GDAL_DYLIB_NAME=libgdal.${GDAL_MAJOR_VERSION}${GDAL_MINOR_VERSION}.dylib" >> $GITHUB_ENV
-
-      - uses: actions/cache@v4
-        id: cache
-        with:
-          path: |
-            BuildTools/macosx/libraries
-            BuildTools/macosx/temp
-          key: ${{ runner.os }}-${{ matrix.pre }}-deps-cache-${{ hashFiles('BuildTools/macosx/install.sh') }}
-
-      - if: steps.cache.outputs.cache-hit != 'true'
-        name: Build Dependencies
-        run: |
-          cd BuildTools/macosx
-          export GEODA_HOME=$PWD
-          export GEODA_ARCH=${{ env.GEODA_ARCH }}
-          ./install.sh
-
-      - name: Build GeoDa
-        env:
-          # 1 when the signing certificate is unavailable (fork PRs); make app
-          # then builds the bundle unsigned.
-          GEODA_SKIP_CODESIGN: ${{ secrets.MACOS_CERTIFICATE == '' && 1 || 0 }}
-        run: |
-          mkdir -p o
-          cd BuildTools/macosx
-          export GEODA_HOME=$PWD
-          export GEODA_ARCH=${{ env.GEODA_ARCH }}
-          cp ../../GeoDamake.macosx.opt ../../GeoDamake.opt
-          echo "find identity"
-          security find-identity -v
-          # Update Info.plist version to match version.h
-          echo "Updating Info.plist version..."
-          VER_MAJOR=$(grep "const int version_major" $GEODA_HOME/../../version.h | sed -e 's/.*const int version_major = \([0-9]*\);.*/\1/')
-          VER_MINOR=$(grep "const int version_minor" $GEODA_HOME/../../version.h | sed -e 's/.*const int version_minor = \([0-9]*\);.*/\1/')
-          VER_BUILD=$(grep "const int version_build" $GEODA_HOME/../../version.h | sed -e 's/.*const int version_build = \([0-9]*\);.*/\1/')
-          GEODA_VERSION=$VER_MAJOR.$VER_MINOR.$VER_BUILD-$GEODA_ARCH
-          echo $GEODA_VERSION
-          # Update version in plist files
-          # 3-part version (major.minor.build); append a 4th component only if
-          # version.h still carries version_subbuild (legacy 1.22.0.x scheme).
-          VER_STR="${VER_MAJOR}.${VER_MINOR}.${VER_BUILD}"
-          VER_SUB=$(grep "const int version_subbuild" $GEODA_HOME/../../version.h | sed -e 's/.*const int version_subbuild = \([0-9]*\);.*/\1/' || true)
-          if [ -n "$VER_SUB" ]; then
-            VER_STR="$VER_STR.$VER_SUB"
+          # create-dmg expects the app at BuildTools/macosx/build/GeoDa.app
+          mkdir -p BuildTools/macosx/build
+          cp -R build/auto/bin/GeoDa.app BuildTools/macosx/build/
+          APP=BuildTools/macosx/build/GeoDa.app
+          CODESIGN_ID="Developer ID Application: Geodapress LLC (26M5NG43GP)"
+          # The import-codesign-certs action puts the cert in a keychain named
+          # after the run id but does not make it the default; point codesign
+          # at it explicitly. find-identity -v only lists non-expired
+          # identities, so an expired certificate falls back to ad-hoc signing
+          # instead of failing the build.
+          SIGN_IDENTITY=""
+          if [ "$HAS_MACOS_CERT" = "true" ]; then
+            security default-keychain -s "${{ github.run_id }}.keychain"
+            security unlock-keychain -p "${{ github.run_id }}" "${{ github.run_id }}.keychain"
+            if security find-identity -v -p codesigning "${{ github.run_id }}.keychain" | grep -q "Developer ID Application: Geodapress LLC"; then
+              SIGN_IDENTITY="$CODESIGN_ID"
+            fi
           fi
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VER_STR" GeoDa-GDAL-Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VER_STR" GeoDa-GDAL-Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VER_STR" GeoDa-Xcode-Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VER_STR" GeoDa-Xcode-Info.plist
-          make -j$(sysctl -n hw.ncpu)
-          make app
-          cd create-dmg
+          # Every signing call goes through codesign_utils.py, which retries
+          # the "A timestamp was expected but was not found" failure: signing
+          # asks Apple's timestamp server about each of the ~200 bundled
+          # dylibs and those requests intermittently time out, which used to
+          # leave a dylib unsigned and fail the bundle seal. Sign every
+          # bundled dylib first, then the app, so the bundle seals correctly.
+          #
+          # Without a certificate, sign ad-hoc rather than not at all: an
+          # unsigned bundle around the ad-hoc signed arm64 executable makes
+          # macOS report "GeoDa is damaged", while an ad-hoc signed bundle
+          # still opens once the quarantine flag is cleared.
+          if [ -n "$SIGN_IDENTITY" ]; then
+            python3 BuildTools/macosx/codesign_utils.py --identity "$SIGN_IDENTITY" \
+              --frameworks "$APP/Contents/Frameworks"
+            python3 BuildTools/macosx/codesign_utils.py --identity "$SIGN_IDENTITY" "$APP"
+          else
+            echo "::warning::Signing identity not available; ad-hoc signing the bundle."
+            python3 BuildTools/macosx/codesign_utils.py --adhoc \
+              --frameworks "$APP/Contents/Frameworks"
+            python3 BuildTools/macosx/codesign_utils.py --adhoc "$APP"
+          fi
+          GEODA_VERSION="$GEODA_VER-$GEODA_ARCH"
+          echo $GEODA_VERSION
+          cd BuildTools/macosx/create-dmg
           ./geoda.sh $GEODA_VERSION
-          if [ "$GEODA_SKIP_CODESIGN" != "1" ]; then
+          if [ -n "$SIGN_IDENTITY" ]; then
             # Sign the DMG through the helper so a transient timestamp-server
             # timeout is retried instead of failing the job one step later.
             python3 ../codesign_utils.py --dmg \
-              --identity "Developer ID Application: Geodapress LLC (26M5NG43GP)" \
+              --identity "$SIGN_IDENTITY" \
               -i edu.uchicago.spatial \
               "GeoDa$GEODA_VERSION-Installer.dmg"
           fi
 
       - name: Notarize DMG
+        env:
+          APPLE_ID_USERNAME: ${{ secrets.APPLE_ID_USERNAME }}
+          APPLE_ID_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_ID_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           cd BuildTools/macosx/create-dmg
           DMG_FILE="GeoDa${{ env.GEODA_VER }}-${{ env.GEODA_ARCH }}-Installer.dmg"
 
+          # Notarization requires a Developer ID signed DMG; skip on fork PRs
+          # and when the certificate is not usable (e.g. expired), matching
+          # the codesign guard in the Package DMG step.
+          if [ "$HAS_MACOS_CERT" != "true" ] || ! security find-identity -v -p codesigning "${{ github.run_id }}.keychain" | grep -q "Developer ID Application: Geodapress LLC"; then
+            echo "Signing identity not available; skipping notarization"
+            if [ "$GITHUB_REF_TYPE" = tag ]; then exit 1; fi
+            exit 0
+          fi
+
           # Check if Apple ID credentials are available
-          if [ -z "${{ secrets.APPLE_ID_USERNAME }}" ] || [ -z "${{ secrets.APPLE_ID_APP_SPECIFIC_PASSWORD }}" ] || [ -z "${{ secrets.APPLE_TEAM_ID }}" ]; then
+          if [ -z "$APPLE_ID_USERNAME" ] || [ -z "$APPLE_ID_APP_SPECIFIC_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
             echo "Apple ID credentials not available, skipping notarization"
+            if [ "$GITHUB_REF_TYPE" = tag ]; then exit 1; fi
             exit 0
           fi
 
           echo "Submitting DMG for notarization..."
           xcrun notarytool submit "$DMG_FILE" \
-            --apple-id "${{ secrets.APPLE_ID_USERNAME }}" \
-            --password "${{ secrets.APPLE_ID_APP_SPECIFIC_PASSWORD }}" \
-            --team-id "${{ secrets.APPLE_TEAM_ID }}" \
+            --apple-id "$APPLE_ID_USERNAME" \
+            --password "$APPLE_ID_APP_SPECIFIC_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
             --wait
 
           echo "Stapling notarization ticket to DMG..."
@@ -185,4 +163,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: GeoDa-${{ env.GEODA_VER }}-${{ env.GEODA_ARCH }}-MacOS
+          if-no-files-found: error
           path: ${{ github.workspace }}/BuildTools/macosx/create-dmg/GeoDa${{ env.GEODA_VER }}-${{ env.GEODA_ARCH }}-Installer.dmg

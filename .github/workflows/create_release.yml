@@ -2,246 +2,146 @@ name: Create Release
 
 on:
   push:
-    tags:
-      - 'v*' # Triggers on version tags like v1.22.1
+    tags: ['v*']
+  # Build and check the same eight installers without creating a release.
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  create-release:
-    runs-on: ubuntu-latest
+  windows:
+    uses: ./.github/workflows/windows_build.yml
+  macos:
+    uses: ./.github/workflows/osx_build.yml
+    secrets: inherit
+  linux:
+    uses: ./.github/workflows/appimage-build.yml
 
+  installed:
+    needs: [windows, macos, linux]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2022, package: Windows-x86-installer, cpu: x86}
+          - {os: windows-2022, package: Windows-x64-installer, cpu: x64}
+          - {os: windows-2022, package: Windows7+-x86-installer, cpu: x86}
+          - {os: windows-2022, package: Windows7+-x64-installer, cpu: x64}
+          - {os: windows-11-arm, package: Windows-arm64-installer, cpu: arm64}
+          - {os: macos-15, package: arm64-MacOS, cpu: arm64}
+          - {os: macos-15-intel, package: x86_64-MacOS, cpu: x86_64}
+          - {os: ubuntu-22.04, package: AppImage, cpu: x86_64}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Get version from tag
-        id: get_version
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /BuildTools/test_installed_map.py
+            /BuildTools/verify_spatial.py
+            /MCP/tests/file_open_test.py
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: GeoDa-*${{ matrix.package }}
+          merge-multiple: true
+          path: package
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: 'python -m pip install --only-binary=:all: Pillow'
+      - name: Install in Program Files and click the first Sample Data thumbnail
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          # Extract version from tag (remove 'v' prefix)
-          VERSION=${GITHUB_REF#refs/tags/}
-          VERSION=${VERSION#v}
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
-
-      - name: Get commit history
-        id: get_commits
+          $setup = @(Get-ChildItem package -Filter *.exe)
+          if ($setup.Count -ne 1) { throw "Expected one installer" }
+          $base = if ('${{ matrix.cpu }}' -eq 'x86') { ${env:ProgramFiles(x86)} } else { $env:ProgramW6432 }
+          $dir = Join-Path $base 'GeoDa Software'
+          $argsList = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LANG=english /LOG="install.log" /DIR="' + $dir + '"'
+          $p = Start-Process -FilePath $setup[0].FullName -ArgumentList $argsList -PassThru
+          if (-not $p.WaitForExit(180000) -or $p.ExitCode -ne 0) {
+            Get-Content install.log -Tail 50
+            throw "Installer failed or timed out"
+          }
+          python BuildTools/test_installed_map.py "$dir\GeoDa.exe" "${{ matrix.cpu }}"
+      - uses: actions/download-artifact@v4
+        if: matrix.os == 'windows-11-arm'
+        with:
+          name: Numerics-Windows-arm64
+          path: numerics
+      - name: Verify the cross-compiled linear algebra routines on native ARM64
+        if: matrix.os == 'windows-11-arm'
+        run: ./numerics/geoda_linalg_test.exe
+      - name: Install from DMG and click the first Sample Data thumbnail
+        if: runner.os == 'macOS'
         run: |
-          # Get the previous tag to determine the range
-          PREVIOUS_TAG=$(git describe --tags --abbrev=0 HEAD~1 2>/dev/null || echo "")
-
-          if [ -n "$PREVIOUS_TAG" ]; then
-            # Get commits between previous tag and current tag
-            COMMITS=$(git log --pretty=format:"- %s (%h)" ${PREVIOUS_TAG}..HEAD)
-            echo "commits<<EOF" >> $GITHUB_OUTPUT
-            echo "$COMMITS" >> $GITHUB_OUTPUT
-            echo "EOF" >> $GITHUB_OUTPUT
-            echo "has_previous_tag=true" >> $GITHUB_OUTPUT
-          else
-            # If no previous tag, get all commits
-            COMMITS=$(git log --pretty=format:"- %s (%h)" --oneline -20)
-            echo "commits<<EOF" >> $GITHUB_OUTPUT
-            echo "$COMMITS" >> $GITHUB_OUTPUT
-            echo "EOF" >> $GITHUB_OUTPUT
-            echo "has_previous_tag=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Wait for builds to complete
+          mount="$RUNNER_TEMP/volume"
+          mkdir "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" package/*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          ditto "$mount/GeoDa.app" /Applications/GeoDa.app
+          hdiutil detach "$mount"
+          trap - EXIT
+          app=/Applications/GeoDa.app
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/GeoDa" -verify_arch "${{ matrix.cpu }}"
+          MCP_TEST_PORT=47297 python BuildTools/test_installed_map.py "$app/Contents/MacOS/GeoDa" "${{ matrix.cpu }}"
+          codesign --verify --deep --strict "$app"
+      - name: Launch AppImage and click the first Sample Data thumbnail
+        if: runner.os == 'Linux'
         run: |
-          # Wait until every build workflow (Windows, macOS, Ubuntu, AppImage)
-          # started by this tag push has finished, so their artifacts exist
-          # before we download them. Polls the runs API every 30s. A re-run adds
-          # another run for the same workflow, so only the newest run of each is
-          # counted -- an old failed attempt should not decide this step.
-          COMMIT_SHA=$(git rev-parse HEAD)
-          TAG="${GITHUB_REF#refs/tags/}"
-          echo "Waiting for the build workflows ${TAG} started on ${COMMIT_SHA}..."
-          for attempt in $(seq 1 180); do
-            RUNS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${COMMIT_SHA}&per_page=100" \
-              --jq '[.workflow_runs[] | select(.name != "Create Release") | select(.head_branch == "'"${TAG}"'")] | group_by(.name) | map(max_by(.created_at))')
-            TOTAL=$(echo "$RUNS" | jq 'length')
-            if [ "$TOTAL" -eq 0 ]; then
-              echo "  no build runs found yet (attempt $attempt/180); waiting 30s..."
-              sleep 30
-              continue
-            fi
-            DONE=$(echo "$RUNS" | jq '[.[] | select(.status == "completed")] | length')
-            FAILED=$(echo "$RUNS" | jq '[.[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")] | length')
-            echo "  completed $DONE/$TOTAL, failed $FAILED (attempt $attempt/180)"
-            if [ "$DONE" -eq "$TOTAL" ]; then
-              if [ "$FAILED" -gt 0 ]; then
-                echo "::warning::One or more build workflows failed; proceeding with available artifacts"
-              fi
-              break
-            fi
-            sleep 30
-          done
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          sudo apt-get update
+          # Xvfb supplies an X server but not the host display/GL stack.
+          # linuxdeploy intentionally leaves these to the desktop driver.
+          sudo apt-get install -y libfuse2 xvfb xauth xdotool fonts-dejavu-core \
+            libegl1 libgl1 libopengl0 libgbm1 libsm6 libx11-xcb1 libwayland-client0 \
+            libfribidi0 libharfbuzz0b gsettings-desktop-schemas
+          chmod +x package/*.AppImage
+          xvfb-run -a -s '-screen 0 1600x1000x24' python BuildTools/test_installed_map.py package/*.AppImage "${{ matrix.cpu }}"
+      - name: Show GUI startup diagnostics
+        if: failure() && runner.os != 'Windows'
+        run: tail -n 40 ~/.geoda/logger.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Map-${{ matrix.package }}
+          path: |
+            chicago.png
+            spatial.json
+            dialog.png
+          if-no-files-found: warn
 
-      - name: Download all build artifacts
-        # download-artifact@v4 without run-id only looks in the CURRENT run
-        # (the Create Release run), which has no artifacts. Pull from the runs
-        # this tag started instead: every run at this commit would also include
-        # the runs from the push to master that produced the same commit, and
-        # those artifacts carry the same names -- gh run download then refuses
-        # to extract over an existing file ("file exists") and the release is
-        # never created, which is what happened to v1.22.2. The newest run of
-        # each workflow is the one to take, since a re-run repeats the names too.
+  assemble:
+    needs: installed
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version and check release tag
+        run: cmake -P BuildTools/version.cmake
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: GeoDa-*
+          path: artifacts
+      - name: Verify installer set
+        run: python3 BuildTools/verify_release.py artifacts "$GEODA_VER"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Map-*
+          path: checks
+      - name: Compare spatial lag and error fits across all installed packages
+        run: python3 BuildTools/verify_spatial.py checks "$GEODA_VER"
+      - name: Upload to a draft, check the uploads, then publish
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p artifacts
-          COMMIT_SHA=$(git rev-parse HEAD)
-          TAG="${GITHUB_REF#refs/tags/}"
-          RUN_IDS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${COMMIT_SHA}&per_page=100" \
-            --jq '[.workflow_runs[] | select(.name != "Create Release") | select(.head_branch == "'"${TAG}"'")] | group_by(.name) | map(max_by(.created_at)) | .[].id')
-          if [ -z "$RUN_IDS" ]; then
-            echo "::error::No build workflow runs found for ${COMMIT_SHA}"
-            exit 1
-          fi
-          for RUN_ID in $RUN_IDS; do
-            echo "Downloading artifacts from run ${RUN_ID}"
-            gh run download "${RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
-              --dir artifacts --pattern 'GeoDa-*'
-          done
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: List downloaded artifacts
-        run: |
-          echo "Downloaded artifacts:"
-          find artifacts -type f -print | sort
-
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ steps.get_version.outputs.tag }}
-          release_name: GeoDa ${{ steps.get_version.outputs.version }}
-          body: |
-            ## GeoDa ${{ steps.get_version.outputs.version }}
-
-            ### What's Changed
-
-            This release includes the following changes since the previous version:
-
-            ${{ steps.get_commits.outputs.commits }}
-
-            For detailed information about changes in this release, see the [changelog](https://github.com/GeoDaCenter/geoda/blob/master/CHANGELOG.md).
-          draft: false
-          prerelease: false
-
-      - name: Upload Windows 32-bit Installer
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-Windows-x86-installer/GeoDa_1.22_x86_Setup.exe
-          asset_name: GeoDa-Windows-x86-installer.zip
-          asset_content_type: application/octet-stream
-        continue-on-error: true
-
-      - name: Upload Windows 64-bit Installer
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-Windows-x64-installer/GeoDa_1.22_x64_Setup.exe
-          asset_name: GeoDa-Windows-x64-installer.zip
-          asset_content_type: application/octet-stream
-        continue-on-error: true
-
-      - name: Upload Windows 7+ 32-bit Installer
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-Windows7+-x86-installer/GeoDa_1.22_win7+x86_Setup.exe
-          asset_name: GeoDa-Windows7+-x86-installer.zip
-          asset_content_type: application/octet-stream
-        continue-on-error: true
-
-      - name: Upload Windows 7+ 64-bit Installer
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-Windows7+-x64-installer/GeoDa_1.22_win7+x64_Setup.exe
-          asset_name: GeoDa-Windows7+-x64-installer.zip
-          asset_content_type: application/octet-stream
-        continue-on-error: true
-
-      - name: Upload Windows ARM64 Installer
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-Windows-arm64-installer/GeoDa_${{ steps.get_version.outputs.version }}_arm64_Setup.exe
-          asset_name: GeoDa_${{ steps.get_version.outputs.version }}_arm64_Setup.exe
-          asset_content_type: application/octet-stream
-        continue-on-error: true
-
-      - name: Upload macOS Intel Installer
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-${{ steps.get_version.outputs.version }}-x86_64-MacOS/GeoDa${{ steps.get_version.outputs.version }}-x86_64-Installer.dmg
-          asset_name: GeoDa1.22.0-x86_64-Installer.dmg
-          asset_content_type: application/octet-stream
-        continue-on-error: true
-
-      - name: Upload macOS ARM64 Installer
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-${{ steps.get_version.outputs.version }}-arm64-MacOS/GeoDa${{ steps.get_version.outputs.version }}-arm64-Installer.dmg
-          asset_name: GeoDa1.22.0-arm64-Installer
-          asset_content_type: application/octet-stream
-        continue-on-error: true
-
-      - name: Upload Ubuntu 22.04 Package
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-${{ steps.get_version.outputs.version }}-jammy/geoda_${{ steps.get_version.outputs.version }}-1jammy1_amd64.deb
-          asset_name: GeoDa-1.22.0-jammy.zip
-          asset_content_type: application/vnd.debian.binary-package
-        continue-on-error: true
-
-      - name: Upload Ubuntu 24.04 Package
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-${{ steps.get_version.outputs.version }}-noble/geoda_${{ steps.get_version.outputs.version }}-1noble1_amd64.deb
-          asset_name: GeoDa-1.22.0-noble.zip
-          asset_content_type: application/vnd.debian.binary-package
-        continue-on-error: true
-
-      - name: Upload AppImage
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./artifacts/GeoDa-${{ steps.get_version.outputs.version }}-AppImage/GeoDa-${{ steps.get_version.outputs.version }}-x86_64.AppImage
-          asset_name: GeoDa-${{ steps.get_version.outputs.version }}-x86_64.AppImage
-          asset_content_type: application/octet-stream
-        continue-on-error: true
-
-      - name: Verify Release Assets
-        run: |
-          echo "Release created successfully!"
-          echo "Release URL: ${{ steps.create_release.outputs.html_url }}"
-          echo "Upload URL: ${{ steps.create_release.outputs.upload_url }}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
+            --title "GeoDa $GEODA_VER" artifacts/*/*
+          gh release view "$GITHUB_REF_NAME" --json isDraft,assets > draft.json
+          python3 BuildTools/verify_release.py artifacts "$GEODA_VER" draft.json
+          gh release edit "$GITHUB_REF_NAME" --draft=false
